@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 if( ! class_exists( 'WPBackItUp_FileSystem' ) ) {
 	include_once WPBACKITUP__PLUGIN_PATH . '/lib/includes/class-filesystem.php';
 }
@@ -51,7 +55,7 @@ class WPBackItUp_Cleanup_Processor extends WPBackItUp_Background_Process {
         WPBackItUp_Logger::log_info(self::CLEANUP_LOG_NAME,__METHOD__, 'Cleanup task - method to be triggered: '. $hook_name);
 
         if(has_action($hook_name)) {
-            do_action($hook_name,$task);
+			do_action( $hook_name, $task ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- resolves to wpbackitup_* (task name with task -> wpbackitup_cleanup).
             WPBackItUp_Logger::log_info(self::CLEANUP_LOG_NAME, __METHOD__, 'Hook should be triggered');
         }else{
             WPBackItUp_Logger::log_error(self::CLEANUP_LOG_NAME, __METHOD__, 'Hook is not available');

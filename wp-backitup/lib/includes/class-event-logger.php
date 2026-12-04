@@ -391,7 +391,7 @@ class WPBackItUp_Event_Logger {
 			$event_hash = $this->generate_event_hash($event_type, $hash_data);
 
 			// Calculate deduplication time window
-			$window_start = date('Y-m-d H:i:s', strtotime('-' . $window_seconds . ' seconds', strtotime($current_time)));
+			$window_start = gmdate( 'Y-m-d H:i:s', strtotime( '-' . $window_seconds . ' seconds', strtotime( $current_time ) ) );
 
 			// Log deduplication window and hash
 			WPBackItUp_Logger::log_info(
@@ -401,23 +401,23 @@ class WPBackItUp_Event_Logger {
 			);
 
 			// Check for duplicate - inline for detailed logging
-			$sql = $wpdb->prepare(
-				"SELECT COUNT(*) FROM $table_name
-				 WHERE event_hash = %s
-				 AND timestamp > %s",
-				$event_hash,
-				$window_start
+			$duplicate_count = $wpdb->get_var(
+				$wpdb->prepare(
+					'SELECT COUNT(*) FROM %i
+					 WHERE event_hash = %s
+					 AND timestamp > %s',
+					$table_name,
+					$event_hash,
+					$window_start
+				)
 			);
 
-			// Log the full SQL query
+			// Log the full SQL query (as run).
 			WPBackItUp_Logger::log_info(
 				$this->log_name,
 				__METHOD__,
-				'Deduplication SQL: ' . $sql
+				'Deduplication SQL: ' . $wpdb->last_query
 			);
-
-			// Execute deduplication query
-			$duplicate_count = $wpdb->get_var($sql);
 
 			// Log query result
 			WPBackItUp_Logger::log_info(
@@ -467,44 +467,6 @@ class WPBackItUp_Event_Logger {
 			error_log($e);
 			WPBackItUp_Logger::log_error($this->log_name, __METHOD__, 'Error logging event: ' . $e->getMessage());
 			return false;
-		}
-	}
-
-	/**
-	 * Check if event is a duplicate within the time window
-	 *
-	 * Queries the database for events with the same hash within the specified
-	 * time window to prevent duplicate event logging.
-	 *
-	 * @since    2.1.0
-	 * @access   private
-	 * @param    string    $event_hash       MD5 hash of event
-	 * @param    int       $window_seconds   Time window in seconds
-	 * @return   bool      True if duplicate found, false otherwise
-	 */
-	private function is_duplicate_event($event_hash, $window_seconds) {
-		global $wpdb;
-
-		try {
-			$table_name = $wpdb->prefix . 'wpbackitup_events';
-
-			$sql = $wpdb->prepare(
-				"SELECT id FROM $table_name
-				 WHERE event_hash = %s
-				 AND timestamp > DATE_SUB(NOW(), INTERVAL %d SECOND)
-				 LIMIT 1",
-				$event_hash,
-				$window_seconds
-			);
-
-			$exists = $wpdb->get_var($sql);
-
-			return !empty($exists);
-
-		} catch (Exception $e) {
-			error_log($e);
-			WPBackItUp_Logger::log_error($this->log_name, __METHOD__, 'Error checking duplicate: ' . $e->getMessage());
-			return false; // If error checking, allow the event to be logged
 		}
 	}
 
@@ -649,7 +611,7 @@ class WPBackItUp_Event_Logger {
 			// This prevents duplicate logging from multiple saves within same minute
 			$hash_data = array(
 				'post_id' => $post_id,
-				'changed_at' => date('Y-m-d H:i', strtotime(current_time('mysql'))),
+				'changed_at' => gmdate( 'Y-m-d H:i', strtotime( current_time( 'mysql' ) ) ),
 			);
 
 			// Log the raw event with 5-minute deduplication
@@ -867,7 +829,7 @@ class WPBackItUp_Event_Logger {
 			// Generate hash for deduplication (timestamp to minute precision)
 			// This prevents logging duplicate attempts within same minute
 			$hash_data = array(
-				'failed_at' => date('Y-m-d H:i', strtotime(current_time('mysql'))),
+				'failed_at' => gmdate( 'Y-m-d H:i', strtotime( current_time( 'mysql' ) ) ),
 				'random' => wp_rand(1, 10000), // Add randomness to allow multiple per minute
 			);
 
@@ -933,7 +895,7 @@ class WPBackItUp_Event_Logger {
 			// Generate hash for deduplication (option_name + timestamp to minute precision)
 			$hash_data = array(
 				'option_name' => $option,
-				'changed_at' => date('Y-m-d H:i', strtotime(current_time('mysql'))),
+				'changed_at'  => gmdate( 'Y-m-d H:i', strtotime( current_time( 'mysql' ) ) ),
 			);
 
 			// Log the event with 5-minute deduplication
@@ -1037,8 +999,8 @@ class WPBackItUp_Event_Logger {
 
 			// Get period bounds (last complete hour)
 			// Use current_time('mysql') to match WordPress timezone used in event insertion
-			$period_end = date('Y-m-d H:00:00', strtotime(current_time('mysql'))); // Top of current hour
-			$period_start = date('Y-m-d H:00:00', strtotime('-1 hour', strtotime(current_time('mysql')))); // Top of previous hour
+			$period_end   = gmdate( 'Y-m-d H:00:00', strtotime( current_time( 'mysql' ) ) ); // Top of current hour
+			$period_start = gmdate( 'Y-m-d H:00:00', strtotime( '-1 hour', strtotime( current_time( 'mysql' ) ) ) ); // Top of previous hour
 
 			// DEBUG: Log the time window being checked
 			WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'Checking time window: ' . $period_start . ' to ' . $period_end);
@@ -1047,20 +1009,21 @@ class WPBackItUp_Event_Logger {
 			WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'Current time for calculation: ' . current_time('mysql'));
 
 			// Get all raw content_change events from last hour
-			$sql = $wpdb->prepare(
-				"SELECT id, event_data FROM $table_name
-				 WHERE event_type = %s
-				 AND timestamp >= %s
-				 AND timestamp < %s",
-				self::EVENT_CONTENT_CHANGE_RAW,
-				$period_start,
-				$period_end
+			$raw_events = $wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT id, event_data FROM %i
+					 WHERE event_type = %s
+					 AND timestamp >= %s
+					 AND timestamp < %s',
+					$table_name,
+					self::EVENT_CONTENT_CHANGE_RAW,
+					$period_start,
+					$period_end
+				)
 			);
 
-			// DEBUG: Log the SQL query
-			WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'SQL Query: ' . $sql);
-
-			$raw_events = $wpdb->get_results($sql);
+			// DEBUG: Log the SQL query (as run).
+			WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'SQL Query: ' . $wpdb->last_query );
 
 			// DEBUG: Log result count
 			WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'Raw events found: ' . count($raw_events));
@@ -1079,10 +1042,13 @@ class WPBackItUp_Event_Logger {
 			}
 
 			// Query to get actual timestamp from database
-			$first_event_timestamp = $wpdb->get_var($wpdb->prepare(
-				"SELECT timestamp FROM $table_name WHERE id = %d",
-				$raw_events[0]->id
-			));
+			$first_event_timestamp = $wpdb->get_var(
+				$wpdb->prepare(
+					'SELECT timestamp FROM %i WHERE id = %d',
+					$table_name,
+					$raw_events[0]->id
+				)
+			);
 			WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'First event DB timestamp: ' . $first_event_timestamp);
 
 			// Count posts and pages
@@ -1125,9 +1091,13 @@ class WPBackItUp_Event_Logger {
 
 				// Delete raw events
 				if (!empty($event_ids)) {
-					$ids_string = implode(',', array_map('absint', $event_ids));
-					$delete_sql = "DELETE FROM $table_name WHERE id IN ($ids_string)";
-					$deleted = $wpdb->query($delete_sql);
+					$event_ids = array_map( 'absint', $event_ids );
+					$deleted   = $wpdb->query(
+						$wpdb->prepare(
+							'DELETE FROM %i WHERE id IN (' . implode( ',', array_fill( 0, count( $event_ids ), '%d' ) ) . ')',
+							array_merge( array( $table_name ), $event_ids )
+						)
+					);
 
 					WPBackItUp_Logger::log_info(
 						$this->log_name,
@@ -1166,8 +1136,8 @@ class WPBackItUp_Event_Logger {
 
 			// Get period bounds (last complete 24 hours)
 			// Use current_time('mysql') to match WordPress timezone used in event insertion
-			$period_end = date('Y-m-d 00:00:00', strtotime(current_time('mysql'))); // Start of today
-			$period_start = date('Y-m-d 00:00:00', strtotime('-1 day', strtotime(current_time('mysql')))); // Start of yesterday
+			$period_end   = gmdate( 'Y-m-d 00:00:00', strtotime( current_time( 'mysql' ) ) ); // Start of today
+			$period_start = gmdate( 'Y-m-d 00:00:00', strtotime( '-1 day', strtotime( current_time( 'mysql' ) ) ) ); // Start of yesterday
 
 			// DEBUG: Log the time window being checked
 			WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'Checking time window: ' . $period_start . ' to ' . $period_end);
@@ -1176,20 +1146,21 @@ class WPBackItUp_Event_Logger {
 			WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'Current time for calculation: ' . current_time('mysql'));
 
 			// Get all raw failed_login events from yesterday
-			$sql = $wpdb->prepare(
-				"SELECT id FROM $table_name
-				 WHERE event_type = %s
-				 AND timestamp >= %s
-				 AND timestamp < %s",
-				self::EVENT_SECURITY_EVENT_RAW,
-				$period_start,
-				$period_end
+			$raw_events = $wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT id FROM %i
+					 WHERE event_type = %s
+					 AND timestamp >= %s
+					 AND timestamp < %s',
+					$table_name,
+					self::EVENT_SECURITY_EVENT_RAW,
+					$period_start,
+					$period_end
+				)
 			);
 
-			// DEBUG: Log the SQL query
-			WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'SQL Query: ' . $sql);
-
-			$raw_events = $wpdb->get_results($sql);
+			// DEBUG: Log the SQL query (as run).
+			WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'SQL Query: ' . $wpdb->last_query );
 
 			// DEBUG: Log result count
 			WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'Raw security events found: ' . count($raw_events));
@@ -1232,9 +1203,13 @@ class WPBackItUp_Event_Logger {
 			// Delete raw events
 			$event_ids = array_map(function($event) { return $event->id; }, $raw_events);
 			if (!empty($event_ids)) {
-				$ids_string = implode(',', array_map('absint', $event_ids));
-				$delete_sql = "DELETE FROM $table_name WHERE id IN ($ids_string)";
-				$deleted = $wpdb->query($delete_sql);
+				$event_ids = array_map( 'absint', $event_ids );
+				$deleted   = $wpdb->query(
+					$wpdb->prepare(
+						'DELETE FROM %i WHERE id IN (' . implode( ',', array_fill( 0, count( $event_ids ), '%d' ) ) . ')',
+						array_merge( array( $table_name ), $event_ids )
+					)
+				);
 
 				WPBackItUp_Logger::log_info(
 					$this->log_name,

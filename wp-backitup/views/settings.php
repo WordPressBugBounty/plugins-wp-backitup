@@ -25,7 +25,9 @@
         <h1><?php echo esc_html( $page_title ); ?></h1>
     </div>
 
-    <div id="wpbackitup-settings" v-if="loading === false">
+	<div class="notice notice-error" v-if="loadError" role="alert"><p>{{ loadError }}</p></div>
+
+	<div id="wpbackitup-settings" v-if="loading === false && ! loadError">
         <?php
             // Nonce
             echo '<input type="hidden" name="wpbackitup-core-ajax-nonce" id="wpbackitup-core-ajax-nonce" value="' . esc_attr( wp_create_nonce( 'wpbackitup-core-ajax-nonce' ) ) . '" />';
@@ -134,19 +136,8 @@
                         <button class="button-primary" v-on:click="setSettings()"><?php esc_html_e("Save", 'wp-backitup') ?></button>
                     </div>
                     <p><?php esc_html_e('* These settings should only be modified by advanced users or when when working with WPBackItUp support.', 'wp-backitup') ?></p>
-                </div>
-
-	            <div class="widget">
-		            <h3 class="promo"><span class="dashicons dashicons-chart-line"></span> <?php esc_html_e('Help us make WPBackItUp better!', 'wp-backitup')  ?></h3>
-		            <p><input type="checkbox" v-model="allow_usage_tracking" checked="allow_usage_tracking === true">
-			            <label for="wpbackitup_allow_tracking"><?php esc_html_e('Allow WPBackItUp to anonymously track how this plugin is used so we can make it better.', 'wp-backitup') ?></label></p>
-		            <p><?php esc_html_e('Only data needed to help support and improve this plugin will ever be collected. No sensitive data is tracked and we\'ll never share this data with anyone.', 'wp-backitup') ?></p>
-		            <div class="submit">
-			            <button class="button-primary" v-on:click="setSettings()"><?php esc_html_e("Save", 'wp-backitup') ?></button>
-		            </div>
-
 		            <p class="error" v-if="errorMessages['notification_email'] !== '' ">{{ errorMessages['notification_email'] }}</p>
-	            </div>
+				</div>
 
             </v-tab>
 
@@ -359,5 +350,6 @@
       <a v-if="!readOnly" @click.prevent.stop="remove(index)" class="remove"></a>
     </span>
         <input v-if="!readOnly" v-bind:placeholder="placeholder" type="text" v-model="newTag" v-on:keydown.delete.stop="removeLastTag()" v-on:keydown.enter.188.prevent.stop="addNew(newTag)" v-on:keydown.space.prevent.stop="addNew(newTag)" class="new-tag"/>
+		<p v-if="invalidMessage" class="error" role="alert">{{ invalidMessage }}</p>
     </div>
 </script>

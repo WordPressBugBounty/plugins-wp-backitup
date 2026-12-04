@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Abstract background processing class
  *
@@ -151,7 +155,7 @@ if ( ! class_exists( 'WPBackItUp_Background_Process' ) ) {
 		 * @return string
 		 */
 		protected function generate_key( $length = 64 ) {
-			$unique  = md5( microtime() . rand() );
+			$unique  = md5( microtime() . wp_rand() );
 			$prepend = $this->identifier . '_batch_';
 
 			return substr( $prepend . $unique, 0, $length );
@@ -203,13 +207,19 @@ if ( ! class_exists( 'WPBackItUp_Background_Process' ) ) {
 			$key = $this->identifier . '_batch_%';
 
 			// Background process queue management requires direct database access
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Background processing requires direct database queries for queue management
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Queue status checks must be real-time, caching inappropriate
-			$count = $wpdb->get_var( $wpdb->prepare( "
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Queue status checks read the queue directly and must be real-time, so no caching.
+			$count = $wpdb->get_var(
+				$wpdb->prepare(
+					'
 			SELECT COUNT(*)
-			FROM {$table}
-			WHERE {$column} LIKE %s
-		", $key ) );
+			FROM %i
+			WHERE %i LIKE %s
+		',
+					$table,
+					$column,
+					$key
+				)
+			);
 
 			return ( $count > 0 ) ? false : true;
 		}
@@ -240,7 +250,7 @@ if ( ! class_exists( 'WPBackItUp_Background_Process' ) ) {
 			$this->start_time = time(); // Set start time of current process.
 
 			$lock_duration = ( property_exists( $this, 'queue_lock_time' ) ) ? $this->queue_lock_time : 60; // 1 minute
-			$lock_duration = apply_filters( $this->identifier . '_queue_lock_time', $lock_duration );
+			$lock_duration = apply_filters( $this->identifier . '_queue_lock_time', $lock_duration ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- resolves to wpbackitup_* ($this->identifier = prefix wpbackitup + action).
 
 			set_site_transient( $this->identifier . '_process_lock', microtime(), $lock_duration );
 		}
@@ -281,15 +291,22 @@ if ( ! class_exists( 'WPBackItUp_Background_Process' ) ) {
 			$key = $this->identifier . '_batch_%';
 
 			// Background process batch retrieval requires direct database access
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Background processing requires direct database queries for batch management
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Batch retrieval must be real-time, caching inappropriate
-			$query = $wpdb->get_row( $wpdb->prepare( "
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Batch retrieval reads the queue directly and must be real-time, so no caching.
+			$query = $wpdb->get_row(
+				$wpdb->prepare(
+					'
 			SELECT *
-			FROM {$table}
-			WHERE {$column} LIKE %s
-			ORDER BY {$key_column} ASC
+			FROM %i
+			WHERE %i LIKE %s
+			ORDER BY %i ASC
 			LIMIT 1
-		", $key ) );
+		',
+					$table,
+					$column,
+					$key,
+					$key_column
+				)
+			);
 
 			$batch       = new stdClass();
 			$batch->key  = $query->$column;
@@ -362,7 +379,7 @@ if ( ! class_exists( 'WPBackItUp_Background_Process' ) ) {
 				$return = true;
 			}
 
-			return apply_filters( $this->identifier . '_memory_exceeded', $return );
+			return apply_filters( $this->identifier . '_memory_exceeded', $return ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- resolves to wpbackitup_* ($this->identifier = prefix wpbackitup + action).
 		}
 
 		/**
@@ -395,14 +412,14 @@ if ( ! class_exists( 'WPBackItUp_Background_Process' ) ) {
 		 * @return bool
 		 */
 		protected function time_exceeded() {
-			$finish = $this->start_time + apply_filters( $this->identifier . '_default_time_limit', 20 ); // 20 seconds
+			$finish = $this->start_time + apply_filters( $this->identifier . '_default_time_limit', 20 ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- resolves to wpbackitup_* ($this->identifier = prefix wpbackitup + action); 20 seconds.
 			$return = false;
 
 			if ( time() >= $finish ) {
 				$return = true;
 			}
 
-			return apply_filters( $this->identifier . '_time_exceeded', $return );
+			return apply_filters( $this->identifier . '_time_exceeded', $return ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- resolves to wpbackitup_* ($this->identifier = prefix wpbackitup + action).
 		}
 
 		/**
@@ -424,16 +441,20 @@ if ( ! class_exists( 'WPBackItUp_Background_Process' ) ) {
 		 * @return mixed
 		 */
 		public function schedule_cron_healthcheck( $schedules ) {
-			$interval = apply_filters( $this->identifier . '_cron_interval', 1 );
+			$interval = apply_filters( $this->identifier . '_cron_interval', 1 ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- resolves to wpbackitup_* ($this->identifier = prefix wpbackitup + action).
 
 			if ( property_exists( $this, 'cron_interval' ) ) {
-				$interval = apply_filters( $this->identifier . '_cron_interval', $this->cron_interval_identifier );
+				$interval = apply_filters( $this->identifier . '_cron_interval', $this->cron_interval_identifier ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- resolves to wpbackitup_* ($this->identifier = prefix wpbackitup + action).
 			}
 
 			// Adds every 5 minutes to the existing schedules.
 			$schedules[ $this->identifier . '_cron_interval' ] = array(
 				'interval' => MINUTE_IN_SECONDS * $interval,
-				'display'  => sprintf( __( 'Every %d Minutes' ), $interval ),
+				'display'  => sprintf(
+					/* translators: %d: number of minutes */
+					__( 'Every %d Minutes', 'wp-backitup' ),
+					$interval
+				),
 			);
 
 			return $schedules;

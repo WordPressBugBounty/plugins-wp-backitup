@@ -387,35 +387,6 @@ class WPBackItUp_License {
 	}
 
 	/**
-	 * Deactivate WPBackItUp License for site identified in home_url value
-	 *
-	 * @param $license
-	 *
-	 * @param $item_id
-	 *
-	 * @return bool|mixed
-	 */
-	public function deactivate_license($license, $item_id){
-
-		$request_data = array(
-			'license' 	=> $license,
-			'item_id' 	=> $item_id,
-			'url'       => home_url()
-		);
-
-		$license_data =  $this->edd_license_api_request(WPBACKITUP__API_URL_V2, 'deactivate_license', $request_data);
-
-		//if false try using site directly
-		if ( false === $license_data) {
-			WPBackItUp_Logger::log_error($this->log_name,__METHOD__, 'Unable to activate using Gateway  - attempting direct');
-			$license_data= $this->edd_license_api_request(WPBACKITUP__SECURESITE_URL,'activate_license', $request_data);
-		}
-
-		return $license_data;
-
-	}
-
-	/**
 	 * Is premium plugin and license 30 days past expiration
 	 *
 	 * @return bool
@@ -425,8 +396,8 @@ class WPBackItUp_License {
 		//if premium customer
 		if ($this->is_premium_license()) {
 			$expiration_date    = $this->get_license_expires_date();
-			$expiration_plus_30 = date( 'Y-m-d', strtotime( "+30 days", strtotime( $expiration_date ) ) );
-			$today              = date( 'Y-m-d', current_time('timestamp') );
+			$expiration_plus_30 = gmdate( 'Y-m-d', strtotime( '+30 days', strtotime( $expiration_date ) ) );
+			$today              = gmdate( 'Y-m-d', current_time( 'timestamp' ) );
 
 			if ( $today > $expiration_plus_30 ) {
 				return true;
@@ -493,7 +464,7 @@ class WPBackItUp_License {
 		delete_transient( 'wpbackitup_admin_notices' );
 
 		$activation_logname='debug_activation';
-		WPBackItUp_Logger::log_info($activation_logname,__METHOD__, 'Update License Options:' .$license);
+		WPBackItUp_Logger::log_info( $activation_logname, __METHOD__, 'Update License Options' ); // Do not log the license key.
 
 		$license=trim($license);
 
@@ -567,6 +538,16 @@ class WPBackItUp_License {
 				return false;
 			}
 
+			// Q-3: an incomplete response lacks some fields; default them so the reads below don't warn.
+			// 'error' is left alone: its absence is meaningful (checked with isset below).
+			if ( is_object( $license_data ) ) {
+				foreach ( array( 'license', 'item_id', 'license_limit', 'site_count', 'expires', 'customer_name', 'customer_email', 'price_id' ) as $field ) {
+					if ( ! isset( $license_data->$field ) ) {
+						$license_data->$field = '';
+					}
+				}
+			}
+
 			$data['license_key'] = $license;
 			$data['license_status'] = $license_data->license;
 
@@ -619,7 +600,7 @@ class WPBackItUp_License {
 				$data['license_status_message'] = __('License is invalid.', 'wp-backitup');
 
 				//EDD sends back expired in the error
-				if ($license_data->error == 'expired') {
+				if ( isset( $license_data->error ) && 'expired' === $license_data->error ) {
 					$data['license_status']         = 'expired';
 					$data['license_status_message'] = __('License has expired.', 'wp-backitup');
 
@@ -646,7 +627,7 @@ class WPBackItUp_License {
 					WPBackItUp_Logger::log_info($activation_logname,__METHOD__, 'Expire License.' );
 				}
 
-				if ( ( $license_data->error == 'no_activations_left' ) ) {
+				if ( isset( $license_data->error ) && 'no_activations_left' === $license_data->error ) {
 					$data['license_status_message'] = __('Activation limit has been reached.', 'wp-backitup');
 
 					// adding activation limit exceed notice
@@ -666,23 +647,26 @@ class WPBackItUp_License {
 		WPBackItUp_Logger::log_info($activation_logname,__METHOD__, 'Updating License Options');
 		foreach($data as $key => $val ) {
 			WPBackItUp_Utility::set_option($key, $val);
-			WPBackItUp_Logger::log_info($activation_logname,__METHOD__, 'Updated Option: ' .$key .':' .$val);
+			$private = in_array( $key, array( 'license_key', 'license_customer_name', 'license_customer_email' ), true );
+			WPBackItUp_Logger::log_info( $activation_logname, __METHOD__, 'Updated Option: ' . $key . ( $private ? '' : ':' . $val ) ); // Never log the key or customer details.
 		}
 		return true;
 	}
 
-	public function register_ce($form_data,$use_ssl=true){
+	/**
+	 * Register a Community install with WPBackItUp (name, email, site domain, time zone).
+	 * Sent only when the admin submits the registration form, over HTTPS only.
+	 *
+	 * @param array $form_data Registration fields.
+	 * @return mixed Response data, or false on failure.
+	 */
+	public function register_ce( $form_data ) {
 		$registration_logname='debug_registration';
-		$post_url = '/api/wpbackitup/register_lite';
-
-		if (true===$use_ssl) {
-			$post_url = WPBACKITUP__SECURESITE_URL . $post_url;
-		} else {
-			$post_url = WPBACKITUP__SITE_URL . $post_url;
-		}
+		// HTTPS only (N10): personal data is never sent over plain HTTP.
+		$post_url = WPBACKITUP__SECURESITE_URL . '/api/wpbackitup/register_lite';
 		WPBackItUp_Logger::log_info($registration_logname,__METHOD__, 'CE User Registration Post URL: ' . $post_url );
 		WPBackItUp_Logger::log_info($registration_logname,__METHOD__, 'CE User Registration Post Form Data: ' );
-		WPBackItUp_Logger::log($registration_logname,$form_data );
+		WPBackItUp_Logger::log_info( $registration_logname, __METHOD__, 'Fields: ' . implode( ',', array_keys( (array) $form_data ) ) ); // Never log the name or email.
 
 		$response = wp_remote_post( $post_url, array(
 				'method'   => 'POST',
@@ -730,13 +714,16 @@ class WPBackItUp_License {
 		);
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__, 'Activate License Request Info:');
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'API URL:' .$activation_url);
-		WPBackItUp_Logger::log($this->log_name,$api_params);
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Action: ' . $action . ', item: ' . $request_data['item_id'] ); // Do not log the license key.
 
 		// Call the custom API.
-		$response = wp_remote_post( $activation_url,
-			array( 'timeout' => 15,
-	        'sslverify' => false,
-            'body' => $api_params )
+		// TLS is verified (WordPress default; N9).
+		$response = wp_remote_post(
+			$activation_url,
+			array(
+				'timeout' => 15,
+				'body'    => $api_params,
+			)
 		);
 
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__, 'API Response:'. var_export( $response,true ));
@@ -746,17 +733,16 @@ class WPBackItUp_License {
 
 		//IF no error
 		if ( !is_wp_error( $response )  &&  200 == $response_code  ) {
+			// Never unserialize remote data (IR-11): nothing in Community reads the sections field.
 			$response = json_decode( wp_remote_retrieve_body( $response ) );
-			if ( $response  && property_exists($response,'sections')) {
-				$response->sections = maybe_unserialize( $response->sections );
-			}
 
 			return $response;
 
 		} else { //Error
 			WPBackItUp_Logger::log_error($this->log_name,__METHOD__, 'Error received from activation request, see error code above. If response code was 401 then request was identified as malicious request. Will need to contact Liquid Web to whitelist customer domain.');
-			WPBackItUp_Logger::log_error($this->log_name,__METHOD__, 'Requesting Server Name:'. $_SERVER['SERVER_NAME']);
-			WPBackItUp_Logger::log_error($this->log_name,__METHOD__, 'Requesting IP:'. $_SERVER['SERVER_ADDR']);
+			// Q-5: not set under WP-CLI and some servers.
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Requesting Server Name:' . ( isset( $_SERVER['SERVER_NAME'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_NAME'] ) ) : '' ) );
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Requesting IP:' . ( isset( $_SERVER['SERVER_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_ADDR'] ) ) : '' ) );
 
 			WPBackItUp_Logger::log_error($this->log_name,__METHOD__, 'Validation Response:');
 			WPBackItUp_Logger::log($this->log_name,var_export($response,true));

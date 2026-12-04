@@ -109,8 +109,8 @@ if ( ! class_exists( 'WPBackitup_Admin_Notices' ) ) {
 		public function is_notice_pages(){
 			global $pagenow;
 
-			if(isset($_GET['page'])){
-				if ( false !== strpos($_GET['page'],'wp-backitup-backup')){
+			if ( isset( $_GET['page'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: the page parameter only decides whether the notices show; nothing changes.
+				if ( false !== strpos( sanitize_key( wp_unslash( $_GET['page'] ) ), 'wp-backitup-backup' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: the page parameter only decides whether the notices show; nothing changes.
 					$this->is_wpbackitup_page = true;
 				}
 			}

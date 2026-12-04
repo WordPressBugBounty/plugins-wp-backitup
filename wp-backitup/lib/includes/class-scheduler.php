@@ -89,20 +89,20 @@ class WPBackItUp_Scheduler {
 
             //What is the current day of the week
             $current_datetime = current_time( 'timestamp' );
-            $current_date = date("Ymd",$current_datetime);
+			$current_date     = gmdate( 'Ymd', $current_datetime );
 
-	        WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Current Date time:' . date( 'Y-m-d H:i:s',$current_datetime));
+			WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Current Date time:' . gmdate( 'Y-m-d H:i:s', $current_datetime ) );
 
             //Get Last RUN date
             $lastrun_datetime = $WPBackitup->cleanup_lastrun_date();
 
-            $lastrun_date = date("Ymd",$lastrun_datetime);
-	        WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Last Run Date Time:' . date( 'Y-m-d H:i:s',$lastrun_datetime));
+			$lastrun_date = gmdate( 'Ymd', $lastrun_datetime );
+			WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Last Run Date Time:' . gmdate( 'Y-m-d H:i:s', $lastrun_datetime ) );
 
             //Has it been at least an hour since the last cleanup?
 
 	        $next_run_datetime=$lastrun_datetime+3600; //1 hour
-	        WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Next Run Date Time:' . date( 'Y-m-d H:i:s',$next_run_datetime));
+			WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Next Run Date Time:' . gmdate( 'Y-m-d H:i:s', $next_run_datetime ) );
 
 	        WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'TimeToRun:' . $current_datetime . ':'.$next_run_datetime );
             if ($current_datetime>=$next_run_datetime){

@@ -42,7 +42,7 @@ class WPBackItUp_FileSystem {
     public function create_dir($dir) {
 	    WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Create Directory: ' .$dir);
 		if( !is_dir($dir) ) {
-			@mkdir($dir, 0755);
+			@mkdir($dir, 0755); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- backup folders are created 0755 on purpose; wp_mkdir_p() would copy the parent's permissions.
 		}
 	    WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Directory created: ' .$dir);
 		return true;
@@ -72,7 +72,8 @@ class WPBackItUp_FileSystem {
                         if (!$this->delete_ignore($file,$ignore)) { //Check the file is not in the ignore array
                             if(!is_dir($dir .'/'. $file)) {
 	                            //delete the file
-                                if (unlink($dir .'/'. $file)){
+								wp_delete_file( $dir . '/' . $file );
+								if ( ! file_exists( $dir . '/' . $file ) ) {
 	                                WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'File Deleted:' .$dir .'/'. $file);
                                 } else {
 	                                $success=false;
@@ -89,7 +90,7 @@ class WPBackItUp_FileSystem {
 	                $success=false;
                 }
                 //Remove the directory
-                if (true===rmdir($dir)){
+                if (true===rmdir($dir)){ // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- removes the plugin's own emptied folder in background cleanup; result is logged.
 	                WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Folder Deleted:' . $dir );
                 } else{
 	                WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Folder could not be deleted:' . $dir );
@@ -102,54 +103,6 @@ class WPBackItUp_FileSystem {
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Recursive Delete Completed:'.var_export($success,true));
 		return $success;
 	}
-
-    public function recursive_copy($dir, $target_path, $ignore = array('') ) {
-	    WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Recursive copy FROM: ' .$dir);
-	    WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Recursive Copy TO: '.$target_path);
-	    WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'IGNORE:');
-	    WPBackItUp_Logger::log($this->log_name,$ignore);
-
-        if( is_dir($dir) ) { //If the directory exists
-            //Exclude all the OTHER backup folders under wp-content
-            //Will create the folders but NOT the contents
-            if (!$this->ignore($dir,$ignore) && !$this->is_backup_folder($dir) ){
-                if ($dh = opendir($dir) ) {
-                    while(($file = readdir($dh)) !== false) { //While there are files in the directory
-                        if (!$this->ignore($file,$ignore)) { //Check the file is not in the ignore array
-                            if (!is_dir( $dir.$file ) ) {
-                                try {
-                                    $fsrc = fopen($dir .$file,'r');
-                                    $fdest = fopen($target_path .$file,'w+');
-                                    stream_copy_to_stream($fsrc,$fdest);
-                                    fclose($fsrc);
-                                    fclose($fdest);
-                                } catch(Exception $e) {
-	                                WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'File Copy Exception: ' .$e);
-                                    return false;
-                                }
-                            } else { //If $file is a directory
-                                $destdir = $target_path .$file; //Modify the destination dir
-                                if(!is_dir($destdir)) { //Create the destdir if it doesn't exist
-	                                WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Create Folder: ' .$destdir);
-                                    try {
-                                        @mkdir($destdir, 0755);
-                                    } catch(Exception $e) {
-	                                    WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Create Folder Exception: ' .$e);
-                                        return false;
-                                    }
-                                }
-                                $this->recursive_copy($dir .$file .'/', $target_path .$file .'/', $ignore);
-                            }
-                        }
-                    }
-                    closedir($dh);
-                }
-            }
-        }
-
-	    WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Completed');
-        return true;
-    }
 
     public function recursive_validate($source_path, $target_path, $ignore = array('') ) {
 
@@ -280,8 +233,12 @@ class WPBackItUp_FileSystem {
 			  }
 			  else{
                 $log_file_path = str_replace('.zip','.log',$val);
-                if (file_exists($val)) unlink($val);
-                if (file_exists($log_file_path)) unlink($log_file_path);
+					if ( file_exists( $val ) ) {
+						wp_delete_file( $val );
+					}
+					if ( file_exists( $log_file_path ) ) {
+						wp_delete_file( $log_file_path );
+					}
 				  WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Delete File:)' .$val);
 
 			  }
@@ -290,8 +247,116 @@ class WPBackItUp_FileSystem {
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Completed.');
 	}
 
-    public function purge_files($path, $file_pattern, $days)
+	/**
+	 * Empty a folder, keeping only the named files in it (P9-F2, 055: the restore staging folder keeps its
+	 * .htaccess, index.html and web.config). Files and links are unlinked, folders removed recursively; a
+	 * link is never followed, and nothing outside $dir is touched.
+	 *
+	 * @param string   $dir  Folder to empty.
+	 * @param string[] $keep File names to keep at the top level.
+	 * @return int|false Entries removed at the top level, or false when $dir is not a folder.
+	 */
+	public static function empty_folder( $dir, $keep = array() ) {
+		$root = realpath( $dir );
+		if ( false === $root || ! is_dir( $root ) || is_link( untrailingslashit( $dir ) ) ) {
+			return false;
+		}
+		$removed = 0;
+		foreach ( (array) scandir( $root ) as $entry ) {
+			if ( '.' === $entry || '..' === $entry || in_array( $entry, $keep, true ) ) {
+				continue;
+			}
+			if ( self::remove_tree( $root . DIRECTORY_SEPARATOR . $entry, $root ) ) {
+				++$removed;
+			}
+		}
+		return $removed;
+	}
+
+	/**
+	 * Remove a file, link or folder tree that lies inside $root (links are unlinked, not followed).
+	 *
+	 * @param string $path Path to remove.
+	 * @param string $root Real path it must stay inside.
+	 * @return bool
+	 */
+	private static function remove_tree( $path, $root ) {
+		if ( is_link( $path ) || is_file( $path ) ) {
+			return 0 === strpos( dirname( $path ) . DIRECTORY_SEPARATOR, $root . DIRECTORY_SEPARATOR ) && @unlink( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- result returned.
+		}
+		$real = realpath( $path );
+		if ( false === $real || ! is_dir( $real ) || 0 !== strpos( $real . DIRECTORY_SEPARATOR, $root . DIRECTORY_SEPARATOR ) || $real === $root ) {
+			return false;
+		}
+		foreach ( (array) scandir( $real ) as $entry ) {
+			if ( '.' !== $entry && '..' !== $entry ) {
+				self::remove_tree( $real . DIRECTORY_SEPARATOR . $entry, $root );
+			}
+		}
+		return @rmdir( $real ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- result returned.
+	}
+
+	/**
+	 * Drop the backup-end log archive (logs_<job>.zip) from a backup folder's zip list, so an
+	 * imported job lists only its backup archives (as update_database.php already does).
+	 *
+	 * @param mixed $zip_files Path => size, as get_fileonly_list_with_filesize() returns.
+	 * @return mixed The same list without logs_*.zip, or the input if it isn't an array.
+	 */
+	public static function without_log_archives( $zip_files ) {
+		if ( ! is_array( $zip_files ) ) {
+			return $zip_files;
+		}
+		foreach ( array_keys( $zip_files ) as $path ) {
+			if ( 0 === strpos( basename( $path ), 'logs_' ) ) {
+				unset( $zip_files[ $path ] );
+			}
+		}
+		return $zip_files;
+	}
+
+	/**
+	 * Read the last $bytes of a file, starting at the first full line. The file is not modified.
+	 *
+	 * @param string $path  File path.
+	 * @param int    $bytes Maximum bytes to read.
+	 * @return string Tail, or '' if the file is missing or unreadable.
+	 */
+	public static function read_file_tail( $path, $bytes ) {
+		$bytes = (int) $bytes;
+		if ( $bytes <= 0 || ! is_file( $path ) || ! is_readable( $path ) ) {
+			return '';
+		}
+		clearstatcache( true, $path );
+		$size = filesize( $path );
+		$fh   = fopen( $path, 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		if ( false === $fh || false === $size ) {
+			return '';
+		}
+		$start = max( 0, $size - $bytes );
+		fseek( $fh, $start );
+		$tail = (string) stream_get_contents( $fh, $bytes );
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		if ( $start > 0 ) {
+			$nl   = strpos( $tail, "\n" );
+			$tail = ( false === $nl ) ? '' : substr( $tail, $nl + 1 );
+		}
+		return $tail;
+	}
+
+	/**
+	 * Delete files older than $days, oldest first.
+	 *
+	 * @param string $path         Folder, with trailing slash.
+	 * @param string $file_pattern glob pattern.
+	 * @param int    $days         Age in days.
+	 * @param int    $limit        Maximum files to delete (0 = no limit).
+	 * @return bool
+	 */
+	public function purge_files( $path, $file_pattern, $days, $limit = 0 )
     {
+		// $limit: delete at most this many files (0 = no limit, the behaviour before 2.2.0).
+		$deleted = 0;
 	    WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Purge files days:' . $days);
 	    WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Purge files path:' . $path);
 	    WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Purge files extension:' . $file_pattern);
@@ -313,7 +378,7 @@ class WPBackItUp_FileSystem {
 	        WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'File Date Time:'.filemtime($file));
 
             $current_date = new DateTime('now');
-            $file_mod_date = new DateTime(date('Y-m-d',filemtime($file)));
+			$file_mod_date = new DateTime( gmdate( 'Y-m-d', filemtime( $file ) ) );
 
             //PHP 5.3 only
             //$date_diff = $current_date->diff($file_mod_date);
@@ -323,7 +388,13 @@ class WPBackItUp_FileSystem {
             $date_diff_days=$util->date_diff_days($file_mod_date,$current_date);
 
             if($date_diff_days>=$days){
-                if (file_exists($file)) unlink($file);
+				if ( $limit > 0 && $deleted >= $limit ) {
+					break;
+				}
+				if ( file_exists( $file ) ) {
+					wp_delete_file( $file );
+				}
+				++$deleted;
 	            WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Delete:' . $file);
             }
             else{
@@ -333,6 +404,46 @@ class WPBackItUp_FileSystem {
 	    WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Completed.');
         return true;
     }
+
+	/**
+	 * Delete files modified before a time, oldest first, at most $limit (LH-4).
+	 *
+	 * @param string $path         Folder, with trailing slash.
+	 * @param string $file_pattern glob pattern.
+	 * @param int    $before       Unix time; files modified before it are deleted (PHP_INT_MAX = any age).
+	 * @param int    $limit        Maximum files to delete.
+	 * @param string $name_regex   Optional regex the file name must match.
+	 * @return int Files deleted.
+	 */
+	public function purge_files_before( $path, $file_pattern, $before, $limit, $name_regex = '' ) {
+		if ( $limit <= 0 ) {
+			return 0;
+		}
+		$files = array();
+		foreach ( (array) glob( $path . $file_pattern ) as $file ) {
+			if ( ! is_file( $file ) || ( '' !== $name_regex && 1 !== preg_match( $name_regex, basename( $file ) ) ) ) {
+				continue;
+			}
+			$mtime = filemtime( $file );
+			if ( false !== $mtime && $mtime < $before ) {
+				$files[ $file ] = $mtime;
+			}
+		}
+		asort( $files );
+
+		$deleted = 0;
+		foreach ( array_keys( $files ) as $file ) {
+			if ( $deleted >= $limit ) {
+				break;
+			}
+			wp_delete_file( $file );
+			if ( ! file_exists( $file ) ) {
+				++$deleted;
+			}
+		}
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Deleted ' . $deleted . ' of ' . count( $files ) . ' ' . $file_pattern . ' file(s)' );
+		return $deleted;
+	}
 
 
 //	/**
@@ -389,7 +500,8 @@ class WPBackItUp_FileSystem {
 				if (file_exists($file)){
 					
 					//if any delete fails keep on going but return false
-					if (false===unlink($file)){
+					wp_delete_file( $file );
+					if ( file_exists( $file ) ) {
 						WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'File was NOT Deleted:' . $file);
 						$rtn_val=false;
 					}
@@ -417,7 +529,8 @@ class WPBackItUp_FileSystem {
         try {
 
             if ($newFile && file_exists($path)){
-                if (unlink($path)){
+				wp_delete_file( $path );
+				if ( ! file_exists( $path ) ) {
 	                WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Deleted:' . $path);
                 }
                 else{
@@ -426,7 +539,7 @@ class WPBackItUp_FileSystem {
                 }
             }
 
-            $fh= fopen($path, 'w');
+            $fh= fopen($path, 'w'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- returns a handle the job writes its status to; runs in background jobs where WP_Filesystem may need FTP credentials.
             if (false===$fh){
 	            WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'File could not be opened:');
 	            WPBackItUp_Logger::log_info($this->log_name,__METHOD__,var_export(error_get_last(),true));
@@ -488,7 +601,7 @@ class WPBackItUp_FileSystem {
 
 		try {
 			if (file_exists($from_file)){
-				if (rename($from_file,$to_file_name)){
+				if (rename($from_file,$to_file_name)){ // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- atomic rename of the plugin's own folders; WP_Filesystem::move() refuses existing targets and may need FTP credentials in background jobs.
 					WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'File renamed successfully.');
 					return true;
 				}
@@ -520,7 +633,7 @@ class WPBackItUp_FileSystem {
 		$path = rtrim($path,"/");
 
 		if( !is_dir($path) ) {
-			@mkdir($path, 0755);
+			@mkdir($path, 0755); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- protected backup folders are created 0755 on purpose; wp_mkdir_p() would copy the parent's permissions.
 			WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Folder Created:' .$path);
 		}
 
@@ -606,11 +719,12 @@ class WPBackItUp_FileSystem {
 
 			// make sure from file exists
 			if(!is_file($from_filepath)) {
-				BackItUp_LoggerV2::log_error($this->log_name,__METHOD__,sprintf("Input file error, file does not exist: %s", $from_filepath));
+				WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, sprintf( 'Input file error, file does not exist: %s', $from_filepath ) );
 				return false;
 			}
 
 			//Open output file
+			// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.WP.AlternativeFunctions.file_system_operations_fread, WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- appends SQL files in 5 MB chunks; WP_Filesystem has no append or chunked read.
 			$toFile_handle = @fopen( $to_filepath, 'a');
 			if (false===$toFile_handle) {
 				WPBackItUp_Logger::log_error($this->log_name,__METHOD__,sprintf("Output file error, file could not be created: %s", $toFile_handle));
@@ -647,6 +761,7 @@ class WPBackItUp_FileSystem {
 
 				@fclose( $toFile_handle);
 				@fclose( $fromFile_handle);
+				// phpcs:enable
 
 				return true;
 
@@ -704,7 +819,7 @@ class WPBackItUp_FileSystem {
 
         //get file sizes
         if(!empty($file)){
-            $file_time = date("F d,Y H:i:s",filemtime($file));
+			$file_time = gmdate( 'F d,Y H:i:s', filemtime( $file ) );
         }
         
         return $file_time;

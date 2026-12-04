@@ -111,12 +111,7 @@ class WPBackItUp_Event_Database {
 		try {
 			$table_name = self::get_table_name();
 
-			$query = $wpdb->prepare(
-				"SHOW TABLES LIKE %s",
-				$table_name
-			);
-
-			$result = $wpdb->get_var($query);
+			$result = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_name ) );
 
 			return ($result === $table_name);
 
@@ -158,25 +153,24 @@ class WPBackItUp_Event_Database {
 			}
 
 			// Get row count
-			$count_query = "SELECT COUNT(*) FROM $table_name";
-			$info['row_count'] = (int) $wpdb->get_var($count_query);
+			$info['row_count'] = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $table_name ) );
 
 			// Get table size
-			$size_query = $wpdb->prepare(
-				"SELECT ROUND(((data_length + index_length) / 1024 / 1024), 2) AS size_mb
-				 FROM information_schema.TABLES
-				 WHERE table_schema = %s
-				 AND table_name = %s",
-				DB_NAME,
-				$table_name
+			$size = $wpdb->get_var(
+				$wpdb->prepare(
+					'SELECT ROUND(((data_length + index_length) / 1024 / 1024), 2) AS size_mb
+					 FROM information_schema.TABLES
+					 WHERE table_schema = %s
+					 AND table_name = %s',
+					DB_NAME,
+					$table_name
+				)
 			);
 
-			$size = $wpdb->get_var($size_query);
 			$info['table_size'] = $size ? $size . ' MB' : 'N/A';
 
 			// Get index information
-			$index_query = "SHOW INDEX FROM $table_name";
-			$indexes = $wpdb->get_results($index_query);
+			$indexes = $wpdb->get_results( $wpdb->prepare( 'SHOW INDEX FROM %i', $table_name ) );
 
 			if ($indexes) {
 				foreach ($indexes as $index) {
@@ -209,48 +203,6 @@ class WPBackItUp_Event_Database {
 				'table_size' => 'Error',
 				'indexes' => array(),
 			);
-		}
-	}
-
-	/**
-	 * Drop the events table from the database
-	 *
-	 * Removes the events table completely. This should ONLY be called
-	 * during plugin uninstall, NOT during deactivation. All event data
-	 * will be permanently lost.
-	 *
-	 * @since    2.1.0
-	 * @access   public
-	 * @return   bool    True on success, false on failure
-	 */
-	public static function drop_events_table() {
-		global $wpdb;
-
-		$log_name = 'debug_events';
-
-		try {
-			$table_name = self::get_table_name();
-
-			// Only drop if table exists
-			if (!self::table_exists()) {
-				WPBackItUp_Logger::log_warning($log_name, __METHOD__, 'Attempted to drop events table but it does not exist');
-				return true; // Not an error - table doesn't exist anyway
-			}
-
-			$sql = "DROP TABLE IF EXISTS $table_name";
-			$result = $wpdb->query($sql);
-
-			if (false === $result) {
-				throw new Exception('DROP TABLE query failed: ' . $wpdb->last_error);
-			}
-
-			WPBackItUp_Logger::log_info($log_name, __METHOD__, 'Events table dropped successfully');
-			return true;
-
-		} catch (Exception $e) {
-			error_log($e);
-			WPBackItUp_Logger::log_error($log_name, __METHOD__, 'Error dropping events table: ' . $e->getMessage());
-			return false;
 		}
 	}
 
@@ -288,31 +240,31 @@ class WPBackItUp_Event_Database {
 			$table_name = self::get_table_name();
 
 			// Get total event count
-			$stats['total_events'] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table_name" );
+			$stats['total_events'] = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $table_name ) );
 
 			// Get updates applied (plugin_update + theme_update + core_update)
 			$stats['updates_applied'] = (int) $wpdb->get_var(
-				"SELECT COUNT(*) FROM $table_name WHERE event_type IN ('plugin_update', 'theme_update', 'core_update')"
+				$wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE event_type IN ('plugin_update', 'theme_update', 'core_update')", $table_name )
 			);
 
 			// Get content changes (content_change + content_change_raw)
 			$stats['content_changes'] = (int) $wpdb->get_var(
-				"SELECT COUNT(*) FROM $table_name WHERE event_type IN ('content_change', 'content_change_raw')"
+				$wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE event_type IN ('content_change', 'content_change_raw')", $table_name )
 			);
 
 			// Get security events (security_event + security_event_raw)
 			$stats['security_events'] = (int) $wpdb->get_var(
-				"SELECT COUNT(*) FROM $table_name WHERE event_type IN ('security_event', 'security_event_raw')"
+				$wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE event_type IN ('security_event', 'security_event_raw')", $table_name )
 			);
 
 			// Get settings changes
 			$stats['settings_changes'] = (int) $wpdb->get_var(
-				"SELECT COUNT(*) FROM $table_name WHERE event_type = 'settings_change'"
+				$wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE event_type = 'settings_change'", $table_name )
 			);
 
 			// Get pending updates (update_available)
 			$stats['pending_updates'] = (int) $wpdb->get_var(
-				"SELECT COUNT(*) FROM $table_name WHERE event_type = 'update_available'"
+				$wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE event_type = 'update_available'", $table_name )
 			);
 
 			WPBackItUp_Logger::log_info(
@@ -364,12 +316,13 @@ class WPBackItUp_Event_Database {
 			}
 
 			// Delete events older than specified days
-			$sql = $wpdb->prepare(
-				"DELETE FROM $table_name WHERE timestamp < DATE_SUB(NOW(), INTERVAL %d DAY)",
-				absint($days)
+			$deleted_count = $wpdb->query(
+				$wpdb->prepare(
+					'DELETE FROM %i WHERE timestamp < DATE_SUB(NOW(), INTERVAL %d DAY)',
+					$table_name,
+					absint( $days )
+				)
 			);
-
-			$deleted_count = $wpdb->query($sql);
 
 			// Check for database errors
 			if (false === $deleted_count) {

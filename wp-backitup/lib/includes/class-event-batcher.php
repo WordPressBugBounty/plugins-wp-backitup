@@ -58,19 +58,20 @@ class WPBackItUp_Event_Batcher {
 			// Get table name
 			$table_name = $wpdb->prefix . 'wpbackitup_events';
 
-			// Build query with prepared statement for security
-			$sql = $wpdb->prepare(
-				"SELECT id, event_type, event_data, event_hash, timestamp
-				 FROM $table_name
-				 WHERE timestamp > DATE_SUB(NOW(), INTERVAL %d HOUR)
-				 ORDER BY timestamp DESC
-				 LIMIT %d",
-				absint($hours),
-				absint($limit)
+			// Build and run the query with a prepared statement.
+			$results = $wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT id, event_type, event_data, event_hash, timestamp
+					 FROM %i
+					 WHERE timestamp > DATE_SUB(NOW(), INTERVAL %d HOUR)
+					 ORDER BY timestamp DESC
+					 LIMIT %d',
+					$table_name,
+					absint( $hours ),
+					absint( $limit )
+				),
+				ARRAY_A
 			);
-
-			// Execute query
-			$results = $wpdb->get_results($sql, ARRAY_A);
 
 			// Check for database errors
 			if ($wpdb->last_error) {
@@ -155,7 +156,7 @@ class WPBackItUp_Event_Batcher {
 
 		// Get site domain (for context, not full URL)
 		$site_url = get_site_url();
-		$parsed_url = parse_url($site_url);
+		$parsed_url  = wp_parse_url( $site_url );
 		$site_domain = isset($parsed_url['host']) ? $parsed_url['host'] : 'unknown';
 
 		// Get MySQL version

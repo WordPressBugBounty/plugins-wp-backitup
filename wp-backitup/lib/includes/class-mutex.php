@@ -11,7 +11,7 @@ class WPBackItUp_Mutex {
         $this->lockName = preg_replace('/[^a-zA-Z0-9]/', '', $lockName);
 
 	    if($writeablePath == null){
-            $this->writeablePath = $this->findWriteablePath();
+            $this->writeablePath = WPBACKITUP__PLUGIN_PATH . '/logs';
         } else {
             $this->writeablePath = $writeablePath;
         }
@@ -42,7 +42,8 @@ class WPBackItUp_Mutex {
         WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Begin:' .$lockFilePath);
         if (PHP_OS == 'WINNT'){
             if(file_exists($lockFilePath)){
-                $unlinked = @unlink($lockFilePath);
+				wp_delete_file( $lockFilePath );
+				$unlinked = ! file_exists( $lockFilePath );
                 if(!$unlinked) return false; //locked
             }
         }
@@ -59,6 +60,7 @@ class WPBackItUp_Mutex {
 
     public function getFileHandle(){
         if(!$this->fileHandle){
+            // phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPress.WP.AlternativeFunctions.file_system_operations_fread, WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- flock() process lock; WP_Filesystem has no file locking.
             $this->fileHandle = @fopen($this->getLockFilePath(), 'a+');
             if($this->fileHandle){
                 if (PHP_OS == 'WINNT'){
@@ -86,6 +88,7 @@ class WPBackItUp_Mutex {
                 }
 
             }
+            // phpcs:enable
         }
         return $this->fileHandle;
     }
@@ -107,7 +110,7 @@ class WPBackItUp_Mutex {
             $flock_rtn = @flock($fh, LOCK_UN);
             WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Flock Unlock:' .var_export($flock_rtn,true));
 
-            $close_rtn = @fclose($fh);
+            $close_rtn = @fclose($fh); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the flock() handle; result is returned.
             WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Close File:' .var_export($close_rtn,true));
         } elseif (null!=$fh) {
             WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'File Handle is invalid - skipping flock/fclose operations');
@@ -116,7 +119,7 @@ class WPBackItUp_Mutex {
 	    //delete file & release reference
         $lock_file =$this->getLockFilePath();
         if (file_exists($lock_file)){
-            unlink($lock_file);
+			wp_delete_file( $lock_file );
         }
 
 	    $this->fileHandle = null;
@@ -137,40 +140,5 @@ class WPBackItUp_Mutex {
         }else{
             return true;
         }
-    }
-
-    public function findWriteablePath(){
-        $foundPath = false;
-
-        //First try the temp directory...
-        $path = $this->getTempDirPath();
-        $fileName = $path . DIRECTORY_SEPARATOR . 'test_file';
-        if($fileHandle = fopen($fileName, "w")){
-            fclose($fileHandle);
-            $foundPath = true;
-        }
-
-
-        //Now try the current directory
-        if(!$foundPath){
-            $path = '.';
-            if($fileHandle = fopen($path . DIRECTORY_SEPARATOR . 'test_file', "w")){
-                fclose($fileHandle);
-                $this->writeablePath = $path;
-            }
-        }
-
-        if(!$foundPath){
-            throw new Exception("Cannot establish lock on temporary file.");
-        }
-        
-        return $path;
-    }
-
-    public function getTempDirPath(){
-        $fileName = tempnam("/tmp", "MUT");
-        $path = dirname($fileName);
-        if ($path == '/') $path = '/tmp';
-        return $path;
     }
 }

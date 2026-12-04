@@ -118,7 +118,7 @@ class WPBackItUp_Encryption {
 				return false;
 			}
 
-			@unlink ($source_file); //remove original file
+			wp_delete_file( $source_file ); // remove original file
 
 		} catch (Exception $ex) {
 			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'File was not encrypted : ' . $ex );
@@ -150,7 +150,7 @@ class WPBackItUp_Encryption {
 				return false;
 			}
 
-			@unlink ($source_file); //remove original file
+			wp_delete_file( $source_file ); // remove original file
 
 		} catch (Exception $ex) {
 			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'File was not decrypted : ' . $ex );

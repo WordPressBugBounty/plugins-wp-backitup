@@ -51,8 +51,8 @@ class WPBackItUp_Cleanup {
 
 
 		} catch(Exception $e) {
-			error_log(var_export($e,true));
-			WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Constructor Exception: ' .var_export($e,true));
+			error_log( (string) $e ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- to the PHP error log, as before; string form: arguments show as Object(Class) or Array, never their contents (089).
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Constructor Exception: ' . $e ); // String form, never the exception object's dump (089).
 		}
 
 	}
@@ -86,7 +86,7 @@ class WPBackItUp_Cleanup {
 			return WPBackItUp_Job::queue_job($job_name,$job_id, $job_type, WPBackItUp_Job::SCHEDULED,$job_tasks);
 
 		} catch(Exception $e) {
-			WPBackItUp_Logger::log_error(self::DEFAULT_LOG_NAME,__METHOD__,'Constructor Exception: ' .var_export($e,true));
+			WPBackItUp_Logger::log_error( self::DEFAULT_LOG_NAME, __METHOD__, 'Constructor Exception: ' . $e ); // String form, never the exception object's dump (089).
 		}
 	}
 
@@ -107,7 +107,7 @@ class WPBackItUp_Cleanup {
 			}
 
 		} catch(Exception $e) {
-			WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Exception: ' .var_export($e,true));
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Exception: ' . $e ); // String form, never the exception object's dump (089).
 		}
 	}
 
@@ -144,7 +144,7 @@ class WPBackItUp_Cleanup {
 		    $task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 
 	    }catch(Exception $e) {
-		    WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Exception: ' .var_export($e,true));
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Exception: ' . $e ); // String form, never the exception object's dump (089).
 		    $task->setStatus(WPBackItUp_Job_Task::ERROR);
 	    }
     }
@@ -165,6 +165,9 @@ class WPBackItUp_Cleanup {
 	        $backup_retention = $WPBackitup->backup_retained_number();
 			WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Backup Retention:' .$WPBackitup->backup_retained_number());
 
+			// Restore jobs that ended without end_restore() keep no user stash (N14).
+			WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Restore stashes cleared: ' . WPBackItUp_Job::clear_ended_restore_stashes() );
+
 	        // Purge post and post meta
 	        WPBackItUp_Logger::log($this->log_name,'**CLEANUP JOB CONTROL RECORDS**' );
 
@@ -179,7 +182,7 @@ class WPBackItUp_Cleanup {
 			$task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 
 		}catch(Exception $e) {
-			WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Exception: ' .var_export($e,true));
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Exception: ' . $e ); // String form, never the exception object's dump (089).
 			$task->setStatus(WPBackItUp_Job_Task::ERROR);
 		}
     }
@@ -212,7 +215,7 @@ class WPBackItUp_Cleanup {
 	        $task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 
         } catch(Exception $e) {
-	        WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Exception: ' .var_export($e,true));
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Exception: ' . $e ); // String form, never the exception object's dump (089).
 	        $task->setStatus(WPBackItUp_Job_Task::ERROR);
         }
     }
@@ -251,10 +254,76 @@ class WPBackItUp_Cleanup {
 	        $task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 
         }catch(Exception $e) {
-	        WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Exception: ' .var_export($e,true));
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Exception: ' . $e ); // String form, never the exception object's dump (089).
 	        $task->setStatus(WPBackItUp_Job_Task::ERROR);
         }
     }
+
+	/**
+	 * Clean the logs folder, at most $limit deletions per run, so a site with years of logs is
+	 * cleaned over several days without a long request (LH-4).
+	 *
+	 * @param string $logs_path Logs folder, with trailing slash.
+	 * @param int    $limit     Maximum deletions.
+	 */
+	public function purge_logs_folder( $logs_path, $limit = 500 ) {
+		$file_system = new WPBackItUp_FileSystem( $this->log_name );
+		$budget      = (int) $limit;
+
+		// debug.log copies (wpdebug.log, wpdebug_<job>.log) and Support archives with the old
+		// guessable name logs_<timestamp>.zip, any age (F2-1, F2-2).
+		$budget -= $file_system->purge_files_before( $logs_path, 'wpdebug*.log', PHP_INT_MAX, $budget );
+		$budget -= $file_system->purge_files_before( $logs_path, 'logs_*.zip', PHP_INT_MAX, $budget, '/^logs_\d{10,14}\.zip$/D' );
+
+		// Logs and archives written before the 2.2.0 cut-off, oldest first.
+		$cutoff = (int) get_option( 'wp-backitup_logs_cutoff', 0 );
+		if ( $cutoff > 0 ) {
+			$budget -= $file_system->purge_files_before( $logs_path, '*.log', $cutoff, $budget );
+			$budget -= $file_system->purge_files_before( $logs_path, '*.zip', $cutoff, $budget );
+		}
+
+		// Purge logs in logs older than 5 days.
+		if ( $budget > 0 ) {
+			$file_system->purge_files( $logs_path, '*.log', WPBACKITUP__BACKUP_RETAINED_DAYS, $budget );
+		}
+
+		// Purge zipped logs in logs older than 5 days.
+		if ( $budget > 0 ) {
+			$file_system->purge_files( $logs_path, '*.zip', WPBACKITUP__BACKUP_RETAINED_DAYS, $budget );
+		}
+	}
+
+	/**
+	 * Delete backup-end logs zips with the old name logs_<jobid>.zip from the backup folders
+	 * (IR-04 F). They may hold logs from before 2.2.0 and are never part of a restore
+	 * (without_log_archives()). Only exact matches directly inside direct child folders of
+	 * $backup_root; at most $limit per run, so the clean-up spreads over several days.
+	 * New names (logs_<jobid>_<16>.zip) and every other file are left alone.
+	 *
+	 * @param string $backup_root Backup root folder.
+	 * @param int    $limit       Maximum deletions.
+	 * @return int Files deleted.
+	 */
+	public function purge_backup_folder_log_zips( $backup_root, $limit = 50 ) {
+		$deleted = 0;
+		$folders = glob( untrailingslashit( $backup_root ) . '/*', GLOB_ONLYDIR );
+		foreach ( is_array( $folders ) ? $folders : array() as $folder ) {
+			$zips = glob( $folder . '/logs_*.zip' );
+			foreach ( is_array( $zips ) ? $zips : array() as $zip ) {
+				if ( $deleted >= $limit ) {
+					return $deleted;
+				}
+				if ( 1 === preg_match( '/^logs_\d{10,14}\.zip$/D', basename( $zip ) ) && is_file( $zip ) && ! is_link( $zip ) ) {
+					wp_delete_file( $zip );
+					if ( ! file_exists( $zip ) ) {
+						++$deleted;
+						WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Old logs zip deleted: ' . basename( $folder ) . '/' . basename( $zip ) );
+					}
+				}
+			}
+		}
+		return $deleted;
+	}
 
     /**
      * purge old files
@@ -287,11 +356,16 @@ class WPBackItUp_Cleanup {
 	        //      --PURGE LOGS FOLDER
 	        $logs_path = WPBACKITUP__PLUGIN_PATH .'/logs/';
 
-	        //Purge logs in logs older than 5 days
-	        $fileSystem->purge_files($logs_path,'*.log',WPBACKITUP__BACKUP_RETAINED_DAYS);
+			$this->purge_logs_folder( $logs_path );
 
-	        //Purge Zipped logs in logs older than 5 days
-	        $fileSystem->purge_files($logs_path,'*.zip',WPBACKITUP__BACKUP_RETAINED_DAYS);
+			// Logs zips with the old guessable name inside existing backup folders (IR-04 F).
+			$this->purge_backup_folder_log_zips( WPBACKITUP__BACKUP_PATH );
+
+			// Unprefixed backup folders from uploads and imports before 2.2.0 get a random prefix (IR2-02).
+			if ( ! class_exists( 'WPBackItUp_Backup' ) ) {
+				include_once WPBACKITUP__PLUGIN_PATH . 'lib/includes/class-backup.php';
+			}
+			WPBackItUp_Backup::prefix_unprefixed_folders();
 
 	        //check debug.log
 	        //TODO: Add UI for setting to purge debug.log when gets too big - use MB in UI - 104857600(100mb)
@@ -301,7 +375,7 @@ class WPBackItUp_Cleanup {
 		        $debug_log_size = filesize($debug_log_path);
 		        WPBackItUp_Logger::log($this->log_name,'Checking debug.log file size:'. $debug_log_size );
 		        if ($debug_log_size>$max_size_bytes){
-			        @unlink($debug_log_path);
+					wp_delete_file( $debug_log_path );
 			        WPBackItUp_Logger::log($this->log_name,'debug.log purged.' );
 		        }
 	        }
@@ -311,7 +385,7 @@ class WPBackItUp_Cleanup {
 	        $task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 
         }catch(Exception $e) {
-	        WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Exception: ' .var_export($e,true));
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Exception: ' . $e ); // String form, never the exception object's dump (089).
 	        $task->setStatus(WPBackItUp_Job_Task::ERROR);
         }
     }
@@ -345,7 +419,7 @@ class WPBackItUp_Cleanup {
 		    $task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 
 	    }catch(Exception $e) {
-		    WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Exception: ' .var_export($e,true));
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Exception: ' . $e ); // String form, never the exception object's dump (089).
 		    $task->setStatus(WPBackItUp_Job_Task::ERROR);
 	    }
     }
@@ -388,7 +462,7 @@ class WPBackItUp_Cleanup {
 	        WPBackItUp_Logger::log($this->log_name,'*** END JOB ***');
 
         }catch(Exception $e) {
-	        WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Exception: ' .var_export($e,true));
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Exception: ' . $e ); // String form, never the exception object's dump (089).
 	        $task->setStatus(WPBackItUp_Job_Task::ERROR);
         }
     }

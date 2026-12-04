@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 if( ! class_exists( 'WPBackItUp_FileSystem' ) ) {
 	include_once WPBACKITUP__PLUGIN_PATH . '/lib/includes/class-filesystem.php';
 }
@@ -42,7 +46,8 @@ class WPBackItUp_File_Cleanup_Processor extends WPBackItUp_Background_Process {
         if (file_exists($item)){
 
             //if any delete fails keep on going but return false
-            if (false===unlink($item)){
+			wp_delete_file( $item );
+			if ( file_exists( $item ) ) {
                 WPBackItUp_Logger::log_error(self::CLEANUP_LOG_NAME,__METHOD__,'File was NOT Deleted:' . $item);
             }
 

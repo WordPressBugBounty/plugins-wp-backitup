@@ -160,7 +160,7 @@ class WPBackItUp_SQL {
 			$sql_header .= "--\n";
 			$sql_header .= "-- WPBackItUp Database Export \n";
 			$sql_header .= "--\n";
-			$sql_header .= '-- Created: ' . date("Y/m/d") . ' on ' . date("h:i") . "\n";
+			$sql_header .= '-- Created: ' . gmdate( 'Y/m/d' ) . ' on ' . gmdate( 'h:i' ) . "\n";
 			$sql_header .= "--\n";
 			$sql_header .= "-- Database : " . DB_NAME . "\n";
 			$sql_header .= "--\n";
@@ -175,11 +175,9 @@ class WPBackItUp_SQL {
 			$sql_header .= '/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;' . "\n";
 			$sql_header .= '/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;' . "\n";
 			$sql_header .= '/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;' . "\n";
-			if (@constant("DB_CHARSET")) {
-				$sql_header .= '/*!40101 SET NAMES ' .DB_CHARSET .' */;' . "\n";
-			}else{
-				$sql_header .= '/*!40101 SET NAMES utf8 */;' . "\n";
-			}
+			// The charset WordPress connects with (DB_CHARSET may still say utf8 while WordPress uses utf8mb4).
+			$db_charset  = empty( $wpdb->charset ) ? 'utf8' : $wpdb->charset;
+			$sql_header .= '/*!40101 SET NAMES ' . $db_charset . ' */;' . "\n";
 
 			//http://stackoverflow.com/questions/36374335/error-in-mysql-when-setting-default-value-for-date-or-datetime
 			$sql_header .= '/*!40101 SET SESSION sql_mode = \'\' */;' . "\n";
@@ -299,7 +297,9 @@ class WPBackItUp_SQL {
 				return false;
 			}
 
-			$mysqli->set_charset('utf8');
+			// Export with the charset WordPress connects with (utf8mb4 keeps emoji), and name the same one in the file header.
+			$db_charset = empty( $wpdb->charset ) ? 'utf8' : $wpdb->charset;
+			$mysqli->set_charset( $db_charset );
 
 			//Fetch the sql result set
 			$sql = sprintf('SELECT * FROM %s LIMIT %s,%s',$table,$offset,$limit);
@@ -318,6 +318,7 @@ class WPBackItUp_SQL {
 
 
 			//open the SQL file - replace if aleaady exists
+			// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPress.WP.AlternativeFunctions.file_system_operations_fclose, WordPress.DB.RestrictedFunctions.mysql_mysqli_free_result -- streams a table export to the SQL file in pieces; the result set is read row by row.
 			$handle = fopen($sql_data_file_name,'w');
 			if (false===$handle) {
 				WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'File could not be opened.');
@@ -333,7 +334,7 @@ class WPBackItUp_SQL {
 			$sql_header .= "--\n";
 			$sql_header .= "-- WPBackItUp Database Export \n";
 			$sql_header .= "--\n";
-			$sql_header .= '-- Created: ' . date("Y/m/d") . ' on ' . date("h:i") . "\n";
+			$sql_header .= '-- Created: ' . gmdate( 'Y/m/d' ) . ' on ' . gmdate( 'h:i' ) . "\n";
 			$sql_header .= "--\n";
 			$sql_header .= "-- Database : " . DB_NAME . "\n";
 			$sql_header .= "--\n";
@@ -351,11 +352,7 @@ class WPBackItUp_SQL {
 			$sql_header .= '/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;' . "\n";
 			$sql_header .= '/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;' . "\n";
 			$sql_header .= '/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;' . "\n";
-			if (@constant("DB_CHARSET")) {
-				$sql_header .= '/*!40101 SET NAMES ' .DB_CHARSET .' */;' . "\n";
-			}else{
-				$sql_header .= '/*!40101 SET NAMES utf8 */;' . "\n";
-			}
+			$sql_header .= '/*!40101 SET NAMES ' . $db_charset . ' */;' . "\n";
 
 			//http://stackoverflow.com/questions/36374335/error-in-mysql-when-setting-default-value-for-date-or-datetime
 			$sql_header .= '/*!40101 SET SESSION sql_mode = \'\' */;' . "\n";
@@ -487,6 +484,7 @@ class WPBackItUp_SQL {
 
 			//close the file
 			fclose($handle);
+			// phpcs:enable
 
 			clearstatcache();
 
@@ -595,7 +593,7 @@ class WPBackItUp_SQL {
         try {
             if (is_file($sql_file_path) === true)
             {
-                $sql_handle = fopen($sql_file_path, 'r');
+                $sql_handle = fopen($sql_file_path, 'r'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- reads a large SQL file line by line during restore.
 
                 if (is_resource($sql_handle) === true)
                 {
@@ -631,12 +629,12 @@ class WPBackItUp_SQL {
 
 	                            WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Total Queries Executed:' .$total_query);
 	                            WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Query Errors:' .$error_count);
-	                            WPBackItUp_Logger::log_info($this->log_name,__METHOD__,' SQL ERROR: ' . $query);
+								WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, ' SQL ERROR: ' . self::sql_log_summary( $query ) . ', MySQL error ' . $mysqli->errno . ': ' . $mysqli->error ); // Never the statement: it can hold users, usermeta or options rows (089). MySQL's error code and message say why (090).
 
                                 //$mysqli->rollback();
                                 $mysqli->close();
 
-                                fclose($sql_handle);
+                                fclose($sql_handle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the SQL file handle.
                                 return false;
                             }
 //                          else {
@@ -663,7 +661,7 @@ class WPBackItUp_SQL {
 	                WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'SQL Executed successfully:' .$sql_file_path);
 	                WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Total Queries Executed:' .$total_query);
 	                WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Query Errors:' .$error_count);
-                    return fclose($sql_handle);
+                    return fclose($sql_handle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the SQL file handle.
                 }
             }
 
@@ -707,10 +705,10 @@ class WPBackItUp_SQL {
 
 		//create a new connection
       	if (false===$db_port){
-      		$mysqli = new mysqli($db_host , $db_user , $db_pass , $db_name);
+      		$mysqli = new mysqli($db_host , $db_user , $db_pass , $db_name); // phpcs:ignore WordPress.DB.RestrictedClasses.mysql__mysqli -- separate connection (site DB_* settings) for row-by-row table export and SQL import; $wpdb holds every row as objects and its connection must not be changed.
       	}
         else {
-			$mysqli = new mysqli($db_host , $db_user , $db_pass , $db_name,$db_port);
+			$mysqli = new mysqli($db_host , $db_user , $db_pass , $db_name,$db_port); // phpcs:ignore WordPress.DB.RestrictedClasses.mysql__mysqli -- separate connection (site DB_* settings) for row-by-row table export and SQL import; $wpdb holds every row as objects and its connection must not be changed.
         }
 		
 		if ($mysqli->connect_errno) {
@@ -743,25 +741,6 @@ class WPBackItUp_SQL {
 		return false;
 	}
 
-    //Get SQL scalar value
-    public function get_sql_scalar($sql){
-        $value='';
-
-	    $mysqli = $this->get_mysqli();
-	    if (false === $mysqli) {
-		    WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'No SQL Connection');
-		    return false;
-	    }
-
-        if ($result = mysqli_query($mysqli, $sql)) {
-            while ($row = mysqli_fetch_row($result)) {
-                $value = $row[0];
-            }
-            mysqli_free_result($result);
-        }
-        return $value;
-    }
-
     //Run SQL command
     public function run_sql_command($sql){
 	    $mysqli = $this->get_mysqli();
@@ -770,8 +749,8 @@ class WPBackItUp_SQL {
 		    return false;
 	    }
 
-        if(!mysqli_query($mysqli, $sql) ) {
-	        WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Error:SQL Command Failed:' .$sql);
+        if(!mysqli_query($mysqli, $sql) ) { // phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_query -- kept for older Premium versions that call it during restore.
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Error:SQL Command Failed: ' . self::sql_log_summary( $sql ) . ', MySQL error ' . $mysqli->errno . ': ' . $mysqli->error ); // Never the statement (089); MySQL's error code and message (090).
             return false;
         }
 
@@ -866,4 +845,24 @@ class WPBackItUp_SQL {
 
         return $inp;
     }
+
+	/**
+	 * Describe an SQL statement for a log line (089): its size and its leading command and table,
+	 * never its values (a restore statement can hold users, usermeta or options rows).
+	 *
+	 * @param mixed $sql SQL statement.
+	 * @return string
+	 */
+	private static function sql_log_summary( $sql ) {
+		if ( ! is_string( $sql ) ) {
+			return gettype( $sql );
+		}
+		$head = '-';
+		if ( preg_match( '/^\s*((?:INSERT|REPLACE)(?:\s+IGNORE)?\s+INTO|UPDATE|DELETE\s+FROM|(?:CREATE|DROP|ALTER|RENAME|TRUNCATE)\s+TABLE(?:\s+IF(?:\s+NOT)?\s+EXISTS)?|LOCK\s+TABLES)\s+`?([A-Za-z0-9_$]+)`?/i', $sql, $m ) ) {
+			$head = strtoupper( preg_replace( '/\s+/', ' ', $m[1] ) ) . ' ' . $m[2]; // Command and table name.
+		} elseif ( preg_match( '/^\s*([A-Za-z]+)/', $sql, $m ) ) {
+			$head = strtoupper( $m[1] ); // Command word only.
+		}
+		return strlen( $sql ) . ' bytes, ' . $head;
+	}
 }

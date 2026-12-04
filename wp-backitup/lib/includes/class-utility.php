@@ -50,14 +50,25 @@ class WPBackItUp_Utility {
 				}
 
 				wp_mail($to, $subject, nl2br($message), $headers,$attachments);
-				WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'EMail Sent from:' .$from_email);
-				WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'EMail Sent to:' .$to);
+				// No addresses in the logs (IR-04 9.5).
+				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'EMail sent to ' . self::recipient_count( $to ) . ' recipient(s)' );
 			}
 
 		} catch(Exception $e) {
 			WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Send Email Exception:'.$e);
 		}
 
+	}
+
+	/**
+	 * Number of recipients in a wp_mail() "to" value (a comma-separated string or an array).
+	 *
+	 * @param string|array $to Recipients.
+	 * @return int
+	 */
+	private static function recipient_count( $to ) {
+		$list = is_array( $to ) ? $to : explode( ',', (string) $to );
+		return count( array_filter( array_map( 'trim', $list ), 'strlen' ) );
 	}
 
 	function send_email_v2($to,$subject,$message,$attachments=array(),$from_name=null,$from_email=null,$reply_email=null)
@@ -84,10 +95,8 @@ class WPBackItUp_Utility {
 				//Send Mail
 				$rtn_val = wp_mail($to, $subject, nl2br($message), $headers,$attachments);
 
-				WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Headers:' .var_export($headers,true));
-				WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'EMail Sent from:' .$from_email);
-				WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'EMail Sent to:' .$to);
-				WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'EMail Sent to:' .$to);
+				// No addresses or headers (they hold From and Reply-To) in the logs (IR-04 9.5).
+				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'EMail sent to ' . self::recipient_count( $to ) . ' recipient(s)' );
 				WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Return Code:' .var_export( $rtn_val,true ));
 
 				return $rtn_val;
@@ -325,6 +334,43 @@ class WPBackItUp_Utility {
 
 
 	/**
+	 * Header version of the Community plugin ("Version:" line), read once per request.
+	 *
+	 * @return string
+	 */
+	public static function header_version() {
+		static $version = null;
+		if ( null === $version ) {
+			$data    = get_file_data( WPBACKITUP__PLUGIN_FILE_PATH, array( 'Version' => 'Version' ) );
+			$version = isset( $data['Version'] ) ? (string) $data['Version'] : '';
+		}
+		return $version;
+	}
+
+	/**
+	 * Asset version for wp_register_script()/wp_enqueue_style() (F2, 037).
+	 *
+	 * Between releases the header version ends in "-dev" and stays the same across dev deploys,
+	 * so browsers keep stale assets. A "-dev" version uses the file's modification time instead;
+	 * a release version returns $release_version unchanged.
+	 *
+	 * @param string      $file_path       Absolute path of the asset file.
+	 * @param string      $release_version Version used for releases (and when the file is missing).
+	 * @param string|null $header_version  Header version to test; null reads the Community header.
+	 * @return string
+	 */
+	public static function asset_version( $file_path, $release_version, $header_version = null ) {
+		if ( null === $header_version ) {
+			$header_version = self::header_version();
+		}
+		if ( '-dev' !== substr( (string) $header_version, -4 ) ) {
+			return $release_version;
+		}
+		$mtime = file_exists( $file_path ) ? filemtime( $file_path ) : false;
+		return false === $mtime ? $release_version : (string) $mtime;
+	}
+
+	/**
 	 * Is the premium plugin active
 	 *
 	 * @return bool
@@ -354,11 +400,13 @@ class WPBackItUp_Utility {
 			return wp_generate_uuid4();
 		} else {
 			return sprintf( '%04x%04x-%04x-%04x-%04x-%04x%04x%04x',
-				mt_rand( 0, 0xffff ), mt_rand( 0, 0xffff ),
-				mt_rand( 0, 0xffff ),
-				mt_rand( 0, 0x0fff ) | 0x4000,
-				mt_rand( 0, 0x3fff ) | 0x8000,
-				mt_rand( 0, 0xffff ), mt_rand( 0, 0xffff ), mt_rand( 0, 0xffff )
+				wp_rand( 0, 0xffff ), wp_rand( 0, 0xffff ),
+				wp_rand( 0, 0xffff ),
+				wp_rand( 0, 0x0fff ) | 0x4000,
+				wp_rand( 0, 0x3fff ) | 0x8000,
+				wp_rand( 0, 0xffff ),
+				wp_rand( 0, 0xffff ),
+				wp_rand( 0, 0xffff )
 			);
 		}
 	}

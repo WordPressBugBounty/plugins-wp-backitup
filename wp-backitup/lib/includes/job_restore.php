@@ -18,9 +18,7 @@ if( ini_get('safe_mode') ){
 
 /*** Includes ***/
 
-if( !class_exists( 'WPBackItUp_Premium_Restore' ) ) {
-    include_once 'class-restore.php';
-}
+// WPBackItUp_Premium_Restore comes from Premium (no class-restore.php in Community, IR-15); checked below.
 
 if( !class_exists( 'WPBackItUp_Filesystem' ) ) {
     include_once 'class-filesystem.php';
@@ -84,13 +82,13 @@ $WPBackitup->set_logging(true);
 
 if (! is_object ($current_job)){
 	WPBackItUp_Logger::log_error($events_logname,$process_id,'Current job not object:');
-	WPBackItUp_Logger::log_error($events_logname,$process_id,var_export($current_job));
+	WPBackItUp_Logger::log_error( $events_logname, $process_id, WPBackItUp_DataAccess::job_log_summary( $current_job ) ); // Never the job meta (089).
 	return false;
 }
 
 if (! is_object ($current_task)){
 	WPBackItUp_Logger::log_error($events_logname,$process_id,'Current task not object');
-	WPBackItUp_Logger::log_error($events_logname,$process_id,var_export($current_task));
+	WPBackItUp_Logger::log_error( $events_logname, $process_id, var_export( $current_task, true ) );
 	return false;
 }
 
@@ -107,8 +105,8 @@ $backup_name = $current_job->getJobMetaValue('backup_name');
 $job_id =  $current_job->getJobId();
 if( empty($backup_name)) {
 	WPBackItUp_Logger::log_error($restore_logname,$log_function,'Backup name not found in job meta.');
-	write_fatal_error_status('error201');
-	end_restore();
+	wpbackitup_write_fatal_error_status('error201');
+	wpbackitup_end_restore();
 	return false;
 }
 
@@ -116,8 +114,8 @@ if( empty($backup_name)) {
 $user_id = $current_job->getJobMetaValue('user_id');
 if( empty($user_id)) {
 	WPBackItUp_Logger::log_error($restore_logname,$log_function,'User Id not found in job meta.');
-	write_fatal_error_status('error201');
-	end_restore();
+	wpbackitup_write_fatal_error_status('error201');
+	wpbackitup_end_restore();
 	return false;
 }
 
@@ -127,7 +125,7 @@ if( ! class_exists( 'WPBackItUp_Premium_Restore' )) {
 	WPBackItUp_Logger::log_error($restore_logname,$log_function,'WPBackItUp Premium is not installed');
 
 	$current_task->setStatus(WPBackItUp_Job_Task::ERROR,9998);
-	fatal_error( 'WPBackItUp Premium is not installed', '9998', 'Task ended in error:'.$current_task->getTaskName() );
+	wpbackitup_fatal_error( 'WPBackItUp Premium is not installed', '9998', 'Task ended in error:'.$current_task->getTaskName() );
 	return false;
 }
 
@@ -137,7 +135,7 @@ if ( ! $wpbackitup_license->is_license_active()){
 	WPBackItUp_Logger::log_error($restore_logname,$log_function,'WPBackItUp Premium License is not active');
 
 	$current_task->setStatus(WPBackItUp_Job_Task::ERROR,9999);
-	fatal_error( 'WPBackItUp Premium License is not active', '9999', 'Task ended in error:'.$current_task->getTaskName() );
+	wpbackitup_fatal_error( 'WPBackItUp Premium License is not active', '9999', 'Task ended in error:'.$current_task->getTaskName() );
 	return false;
 
 }
@@ -161,42 +159,42 @@ if (WPBackItUp_Job::ERROR==$current_task->getStatus()){
 	switch ( $current_task->getTaskName() ) {
 		case "task_preparing":
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,2001);
-			fatal_error( 'preparing', '2001', 'Task ended in error:'.$current_task->getTaskName() );
+			wpbackitup_fatal_error( 'preparing', '2001', 'Task ended in error:'.$current_task->getTaskName() );
 			break;
 
 		case "task_unzip_backup_files":
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,2002);
-			fatal_error( 'unzipping', '2002', 'Task ended in error:'.$current_task->getTaskName());
+			wpbackitup_fatal_error( 'unzipping', '2002', 'Task ended in error:'.$current_task->getTaskName());
 			break;
 
 		case "task_validate_backup":
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,2003);
-			fatal_error( 'validation', '2003', 'Task ended in error:'.$current_task->getTaskName() );
+			wpbackitup_fatal_error( 'validation', '2003', 'Task ended in error:'.$current_task->getTaskName() );
 			break;
 
 		case "task_stage_wpcontent":
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,2005);
-			fatal_error( 'stage_wpcontent', '2005', 'Task ended in error:'.$current_task->getTaskName() );
+			wpbackitup_fatal_error( 'stage_wpcontent', '2005', 'Task ended in error:'.$current_task->getTaskName() );
 			break;
 
 		case "task_restore_wpcontent":
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,2006);
-			fatal_error( 'restore_wpcontent', '2006', 'Task ended in error:'.$current_task->getTaskName() );
+			wpbackitup_fatal_error( 'restore_wpcontent', '2006', 'Task ended in error:'.$current_task->getTaskName() );
 			break;
 
 		case "task_import_database":
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,2009);
-			fatal_error( 'import_database', '2009', 'Task ended in error:'.$current_task->getTaskName() );
+			wpbackitup_fatal_error( 'import_database', '2009', 'Task ended in error:'.$current_task->getTaskName() );
 			break;
 
 		case "task_restore_database":
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,2007);
-			fatal_error( 'restore_database', '2007', 'Task ended in error:'.$current_task->getTaskName() );
+			wpbackitup_fatal_error( 'restore_database', '2007', 'Task ended in error:'.$current_task->getTaskName() );
 			break;
 
 		default:
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,2999);
-			fatal_error( 'unknown', '2999', 'Task ended in error:'.$current_task->getTaskName() );
+			wpbackitup_fatal_error( 'unknown', '2999', 'Task ended in error:'.$current_task->getTaskName() );
 			break;
 	}
 
@@ -209,7 +207,7 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log_sysinfo($restore_logname);
 
 	$task = 'preparing';
-	start_status($task);
+	wpbackitup_start_status($task);
 
 	$WPBackitup->increment_restore_count();
 
@@ -221,21 +219,21 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	$wpbackitup_license = new WPBackItUp_License();
 	if ( ! $wpbackitup_license->is_license_active()){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,225);
-		fatal_error($task,'225','Restore is not available because license is not active.');
+		wpbackitup_fatal_error($task,'225','Restore is not available because license is not active.');
 		return false;
 	}
 
 	//PREPARE TASK
 	if ( ! class_exists('ZipArchive')){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,235);
-		fatal_error($task,'235','Zip Archive Class is not available.');
+		wpbackitup_fatal_error($task,'235','Zip Archive Class is not available.');
 		return false;
 	}
 
 	WPBackItUp_Logger::log($restore_logname,'*DELETE RESTORE FOLDER*');
 	if ( ! $wp_restore->delete_restore_folder_async()){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,222);
-		fatal_error($task,'222','Restore folder could not be deleted.');
+		wpbackitup_fatal_error($task,'222','Restore folder could not be deleted.');
 		return false;
 	}
 	WPBackItUp_Logger::log($restore_logname,'*END DELETE RESTORE FOLDER*');
@@ -243,7 +241,7 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($restore_logname,'*CREATE ROOT RESTORE FOLDER*');
 	if ( ! $wp_restore->create_restore_root_folder()){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,222);
-		fatal_error($task,'222','Root Restore folder could not be created.');
+		wpbackitup_fatal_error($task,'222','Root Restore folder could not be created.');
 		return false;
 	}
 	WPBackItUp_Logger::log($restore_logname,'*END CREATE RESTORE FOLDER*');
@@ -251,7 +249,7 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($restore_logname,'*DELETE STAGED FOLDER*');
 	if ( ! $wp_restore->delete_staged_folders()){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,222);
-		fatal_error($task, '222','Staged folders could not be deleted.');
+		wpbackitup_fatal_error($task, '222','Staged folders could not be deleted.');
 		return false;
 	}
 	WPBackItUp_Logger::log($restore_logname,'*END DELETE STAGED FOLDER*');
@@ -260,7 +258,7 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	$siteurl    = $wp_restore->get_siteurl();
 	if (false===$siteurl){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,207);
-		fatal_error($task,'207','Unable to fetch site url.');
+		wpbackitup_fatal_error($task,'207','Unable to fetch site url.');
 		return false;
 	}else {
 		$current_job->setJobMetaValue('current_siteurl',$siteurl);
@@ -269,7 +267,7 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	$homeurl    = $wp_restore->get_homeurl();
 	if (false===$homeurl){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,208);
-		fatal_error($task, '208','Unable to fetch home url.');
+		wpbackitup_fatal_error($task, '208','Unable to fetch home url.');
 		return false;
 	}else{
 		$current_job->setJobMetaValue('current_homeurl',$homeurl);
@@ -279,7 +277,7 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	$current_user = $wp_restore->get_user_by_id($current_job->getJobMetaValue('user_id'));
 	if (false===$current_user) {
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,209);
-		fatal_error($task,'209','Unable to fetch user information.');
+		wpbackitup_fatal_error($task,'209','Unable to fetch user information.');
 		return false;
 	}else{
 		$current_job->setJobMetaValue('current_user',$current_user);
@@ -289,7 +287,7 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	$current_user_meta = $wp_restore->get_usermeta_by_id($current_job->getJobMetaValue('user_id'));
 	if (false===$current_user_meta) {
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,209);
-		fatal_error($task,'209','Unable to fetch user meta information.');
+		wpbackitup_fatal_error($task,'209','Unable to fetch user meta information.');
 		return false;
 	}else{
 		$current_job->setJobMetaValue('current_user_meta',$current_user_meta);
@@ -306,7 +304,7 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 	WPBackItUp_Logger::log($restore_logname,'**END PREPARING FOR RESTORE**');
 
-	end_status($task);
+	wpbackitup_end_status($task);
 	return;
 }
 
@@ -317,12 +315,12 @@ if ('task_inventory_backupset'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log( $restore_logname, '*INVENTORY BACKUPSET*' );
 
 	$task = 'unpacking';
-	start_status($task);
+	wpbackitup_start_status($task);
 
 	$missing_archives = $wp_restore->get_backupset_unpack_list($current_job,$current_task);
 	if ( ! is_array($missing_archives)){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,261);
-		fatal_error($task,'261','Unable to extract archives from backup set.');
+		wpbackitup_fatal_error($task,'261','Unable to extract archives from backup set.');
 		return false;
 	}
 
@@ -346,7 +344,7 @@ if ('task_unpack_backupset'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log( $restore_logname, '*UNPACK BACKUPSET*' );
 
 	$task = 'unpacking';
-	start_status($task);
+	wpbackitup_start_status($task);
 
 	//Are there any backups to unpack from set file
 	$backupset_unpack_remaining = $current_job->getJobMetaValue('backupset_unpack_remaining');
@@ -380,7 +378,7 @@ if ('task_unpack_backupset'==$current_task->getTaskName()) {
 			//Error occurred
 			WPBackItUp_Logger::log_error( $restore_logname, __METHOD__, 'Failed to unpack backup file:' . $backup_file);
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,260);
-			fatal_error($task,'260','Unable to unpack backup from backup set.');
+			wpbackitup_fatal_error($task,'260','Unable to unpack backup from backup set.');
 			return false;
 		}
 	}
@@ -428,14 +426,14 @@ if ('task_unpack_backupset'==$current_task->getTaskName()) {
 
 	}else{
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,262);
-		fatal_error($task,'262','No zip files found in backup folder:' . $backup_files);
+		wpbackitup_fatal_error($task,'262','No zip files found in backup folder:' . $backup_files);
 		return false;
 	}
 
 	$current_task->setStatus( WPBackItUp_Job_Task::COMPLETE );
 	WPBackItUp_Logger::log_info( $restore_logname, $log_function, 'No More backup files to extract - task completed.');
 
-	end_status($task);
+	wpbackitup_end_status($task);
 
 	WPBackItUp_Logger::log( $restore_logname, '*END UNPACK BACKUPSET*' );
 	return;
@@ -448,7 +446,7 @@ if ('task_unzip_backup_files'==$current_task->getTaskName()) {
 
 	WPBackItUp_Logger::log($restore_logname,'**UNZIP BACKUP**' );
 	$task = 'unzipping';
-	start_status($task);
+	wpbackitup_start_status($task);
 
 	//get the list of plugins zips in folder
 	$backup_set_list=$current_job->getJobMetaValue('backup_set_remaining');
@@ -457,7 +455,7 @@ if ('task_unzip_backup_files'==$current_task->getTaskName()) {
 
 	if ( ! $wp_restore->unzip_archive_file( $backup_set_list) ) {
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,203);
-		fatal_error($task,'203','Unable to unzip archive.');
+		wpbackitup_fatal_error($task,'203','Unable to unzip archive.');
 		return false;
 	} else {
 
@@ -471,7 +469,7 @@ if ('task_unzip_backup_files'==$current_task->getTaskName()) {
 		} else{
 			//COMPLETE
 			WPBackItUp_Logger::log_info($restore_logname,__METHOD__,'Complete - All archives restored.');
-			end_status( $task);
+			wpbackitup_end_status( $task);
 			$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 			WPBackItUp_Logger::log($restore_logname,'**END UNZIP BACKUP**' );
 		}
@@ -488,12 +486,12 @@ if ('task_validate_backup'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($restore_logname,'**VALIDATE BACKUP**' );
 
 	$task =  'validation';
-	start_status($task);
+	wpbackitup_start_status($task);
 
 	//Validate the restore folder
 	if ( ! $wp_restore->validate_restore_folder( $current_job )){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,204);
-		fatal_error($task,'204','Restore directory INVALID.');
+		wpbackitup_fatal_error($task,'204','Restore directory INVALID.');
 		return false;
 	}
 
@@ -506,27 +504,27 @@ if ('task_validate_backup'==$current_task->getTaskName()) {
 		switch ($error_code) {
 			case 1:
 				$current_task->setStatus(WPBackItUp_Job_Task::ERROR,251);
-				fatal_error($task,'251','Empty manifest.');
+				wpbackitup_fatal_error($task,'251','Empty manifest.');
 				break;
 			case 2:
 				$current_task->setStatus(WPBackItUp_Job_Task::ERROR,252);
-				fatal_error($task,'252','Missing zip file.');
+				wpbackitup_fatal_error($task,'252','Missing zip file.');
 				break;
 			case 3:
 				$current_task->setStatus(WPBackItUp_Job_Task::ERROR,253);
-				fatal_error($task,'253','Zip file not in manifest.');
+				wpbackitup_fatal_error($task,'253','Zip file not in manifest.');
 				break;
 			case 4:
 				$current_task->setStatus(WPBackItUp_Job_Task::ERROR,254);
-				fatal_error($task,'254','Zip file is not correct size.');
+				wpbackitup_fatal_error($task,'254','Zip file is not correct size.');
 				break;
 			case 5:
 				$current_task->setStatus(WPBackItUp_Job_Task::ERROR,255);
-				fatal_error($task,'255','Missing manifest.');
+				wpbackitup_fatal_error($task,'255','Missing manifest.');
 				break;
 			default:
 				$current_task->setStatus(WPBackItUp_Job_Task::ERROR,999);
-				fatal_error($task,'999','Unexpected error code:' . $error_code);
+				wpbackitup_fatal_error($task,'999','Unexpected error code:' . $error_code);
 		}
 
 		return false;
@@ -540,7 +538,7 @@ if ('task_validate_backup'==$current_task->getTaskName()) {
 
 	if ( $site_info===false){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,204);
-		fatal_error($task,'204','Site Data file INVALID.');
+		wpbackitup_fatal_error($task,'204','Site Data file INVALID.');
 		return false;
 	}else{
 		//save restore info to meta
@@ -559,7 +557,7 @@ if ('task_validate_backup'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_info($restore_logname,$log_function,'Site table Prefix:' . $table_prefix);
 		if ( $table_prefix != $site_info['table_prefix'] ) {
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,221);
-			fatal_error($task,'221','Table prefix different from restore.');
+			wpbackitup_fatal_error($task,'221','Table prefix different from restore.');
 			return false;
 		}
 	}
@@ -575,7 +573,7 @@ if ('task_validate_backup'==$current_task->getTaskName()) {
 		if ( ! WPBackItUp_Utility::is_same_version($site_wordpress_version, $backup_wordpress_version,true )) {
 			WPBackItUp_Logger::log($restore_logname,'*VALIDATE SITEDATA FILE*' );
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,226);
-			fatal_error($task,'226','Backup was created using different version of wordpress');
+			wpbackitup_fatal_error($task,'226','Backup was created using different version of wordpress');
 			return false;
 		}
 
@@ -585,7 +583,7 @@ if ('task_validate_backup'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_info($restore_logname,$log_function,'WPBackItUp backup  Version:' . $restore_wpbackitup_version);
 		if (! WPBackItUp_Utility::is_same_version($restore_wpbackitup_version, $current_wpbackitup_version,true )){
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,227);
-			fatal_error($task,'227','Backup was created using different version of WPBackItUp.');
+			wpbackitup_fatal_error($task,'227','Backup was created using different version of WPBackItUp.');
 			return false;
 		}
 	}
@@ -596,18 +594,18 @@ if ('task_validate_backup'==$current_task->getTaskName()) {
 
 	if ( ! $wp_restore->validate_SQL_add_items( )){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,216);
-		fatal_error($task,'216','NO Database backups in backup.');
+		wpbackitup_fatal_error($task,'216','NO Database backups in backup.');
 		return false;
 	}
 
 	WPBackItUp_Logger::log($restore_logname,'*END VALIDATE SQL FILE EXISTS*' );
-	end_status($task);
+	wpbackitup_end_status($task);
 
 	WPBackItUp_Logger::log($restore_logname,'*DEACTIVATE ACTIVE PLUGINS*');
 	$task='deactivate_plugins';
-	start_status($task);
+	wpbackitup_start_status($task);
 	$wp_restore->deactivate_plugins();
-	end_status($task);
+	wpbackitup_end_status($task);
 	WPBackItUp_Logger::log($restore_logname,'*END DEACTIVATE ACTIVE PLUGINS*');
 
 	$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
@@ -622,7 +620,7 @@ if ('task_import_database'==$current_task->getTaskName()) {
 
 	WPBackItUp_Logger::log($restore_logname,'**IMPORT DATABASE SNAPSHOT**');
 	$task ='import_database';
-	start_status($task);
+	wpbackitup_start_status($task);
 
 
 	//Check job flag
@@ -641,7 +639,7 @@ if ('task_import_database'==$current_task->getTaskName()) {
 			WPBackItUp_Logger::log_info($restore_logname,$log_function,'Database Items remaining:' .var_export($tables_remaining_count,true));
 			if (false===$tables_remaining_count) {
 				$current_task->setStatus(WPBackItUp_Job_Task::ERROR,212);
-				fatal_error($task,'212','Snapshot NOT imported.');
+				wpbackitup_fatal_error($task,'212','Snapshot NOT imported.');
 				return false;
 			}else{
 				if ($tables_remaining_count>0){
@@ -661,7 +659,7 @@ if ('task_import_database'==$current_task->getTaskName()) {
 	//DB Restore Complete
 	WPBackItUp_Logger::log_info($restore_logname,$log_function,'Complete - All snaphsot tables imported successfully.');
 	$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
-	end_status($task);
+	wpbackitup_end_status($task);
 
 	WPBackItUp_Logger::log($restore_logname,'**END IMPORT DATABASE SNAPSHOT**');
 	return;
@@ -674,7 +672,7 @@ if ('task_update_snapshot'==$current_task->getTaskName()) {
 
 	WPBackItUp_Logger::log($restore_logname,'**UPDATE SNAPSHOT TABLES**');
 	$task ='update_database';
-	start_status($task);
+	wpbackitup_start_status($task);
 
 	//Check job flag
 	if (true===$current_job->getJobMetaValue('restore_update_snapshot')){
@@ -690,7 +688,7 @@ if ('task_update_snapshot'==$current_task->getTaskName()) {
 		if ( ! is_null( $snapshot_prefix )) {
 			if (false===$wp_restore->update_snapshot_database($current_job,$snapshot_prefix)) {
 				$current_task->setStatus(WPBackItUp_Job_Task::ERROR,212);
-				fatal_error($task,'212','Snapshot NOT imported.');
+				wpbackitup_fatal_error($task,'212','Snapshot NOT imported.');
 				return false;
 			}
 		}else {
@@ -701,7 +699,7 @@ if ('task_update_snapshot'==$current_task->getTaskName()) {
 	}
 	
 	$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
-	end_status($task);
+	wpbackitup_end_status($task);
 	WPBackItUp_Logger::log($restore_logname,'**END UPDATE SNAPSHOT TABLES**');
 	return true;
 
@@ -713,7 +711,7 @@ if ('task_stage_wpcontent'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($restore_logname,'**STAGE WP-CONTENT**');
 	$task = 'stage_wpcontent';
 
-	start_status($task);
+	wpbackitup_start_status($task);
 
 	$folder_stage_suffix = $wp_restore->get_restore_staging_suffix();
 
@@ -725,9 +723,9 @@ if ('task_stage_wpcontent'==$current_task->getTaskName()) {
 		$to_folder_name   = WPBACKITUP__THEMES_ROOT_PATH . $folder_stage_suffix;
 		if ( ! $wp_restore->rename_folder( $from_folder_name, $to_folder_name ) ) {
 			$current_task->setStatus( WPBackItUp_Job_Task::ERROR, 219 );
-			fatal_error( $task, '219', 'Cant stage themes.', false );
+			wpbackitup_fatal_error( $task, '219', 'Cant stage themes.', false );
 			$wp_restore->delete_staged_folders();
-			end_restore();
+			wpbackitup_end_restore();
 			return false;
 		}
 
@@ -746,9 +744,9 @@ if ('task_stage_wpcontent'==$current_task->getTaskName()) {
 			$to_folder_name    = $uploads_root_path . $folder_stage_suffix;
 			if ( ! $wp_restore->rename_folder( $from_folder_name, $to_folder_name ) ) {
 				$current_task->setStatus( WPBackItUp_Job_Task::ERROR, 219 );
-				fatal_error( $task, '219', 'Cant stage uploads.', false );
+				wpbackitup_fatal_error( $task, '219', 'Cant stage uploads.', false );
 				$wp_restore->delete_staged_folders();
-				end_restore();
+				wpbackitup_end_restore();
 
 				return false;
 			}
@@ -768,9 +766,9 @@ if ('task_stage_wpcontent'==$current_task->getTaskName()) {
 			$to_folder_name = WPBACKITUP__CONTENT_PATH . '/' . basename( $from_folder_name ) . $folder_stage_suffix;
 			if ( ! $wp_restore->rename_folder( $from_folder_name, $to_folder_name ) ) {
 				$current_task->setStatus( WPBackItUp_Job_Task::ERROR, 219 );
-				fatal_error( $task, '219', 'Cant stage other.', false );
+				wpbackitup_fatal_error( $task, '219', 'Cant stage other.', false );
 				$wp_restore->delete_staged_folders();
-				end_restore();
+				wpbackitup_end_restore();
 
 				return false;
 			}
@@ -781,7 +779,7 @@ if ('task_stage_wpcontent'==$current_task->getTaskName()) {
 	}
 	WPBackItUp_Logger::log( $restore_logname, '*END STAGE OTHER FOLDERS*' );
 
-	end_status( $task );
+	wpbackitup_end_status( $task );
 
 	$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);;
 
@@ -796,7 +794,7 @@ if ('task_restore_wpcontent'==$current_task->getTaskName()) {
 
 	WPBackItUp_Logger::log($restore_logname,'**RESTORE WPCONTENT**');
 	$task ='restore_wpcontent';
-	start_status($task);
+	wpbackitup_start_status($task);
 
 
 	//This step will restore anything that was staged
@@ -805,7 +803,7 @@ if ('task_restore_wpcontent'==$current_task->getTaskName()) {
 	if ( ! $wpcontent_restore === true ) {
 		//array with failed list returned
 		//If any of them fail call it done.
-		warning( '300', 'Cant restore all WP content.' );
+		wpbackitup_warning( '300', 'Cant restore all WP content.' );
 	}
 	WPBackItUp_Logger::log( $restore_logname, '*END RESTORE MAIN*' );
 
@@ -814,7 +812,7 @@ if ('task_restore_wpcontent'==$current_task->getTaskName()) {
 		$plugin_restore = $wp_restore->restore_plugins();
 		if ( ! $plugin_restore === true ) {
 			//array with fail list returned
-			warning( '305', 'Couldnt restore all plugins.' );
+			wpbackitup_warning( '305', 'Couldnt restore all plugins.' );
 		}
 	} else{
 		WPBackItUp_Logger::log_info($restore_logname,$log_function,'Skipping task.');
@@ -822,7 +820,7 @@ if ('task_restore_wpcontent'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($restore_logname,'*END RESTORE PLUGINS*');
 
 	$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);;
-	end_status($task);
+	wpbackitup_end_status($task);
 	WPBackItUp_Logger::log($restore_logname,'**END RESTORE WPCONTENT**');
 
 	return;
@@ -833,7 +831,7 @@ if ('task_restore_database'==$current_task->getTaskName()) {
 
 	WPBackItUp_Logger::log($restore_logname,'**RESTORE DATABASE**');
 	$task ='restore_database';
-	start_status($task);
+	wpbackitup_start_status($task);
 
 	//Check job flag
 	if (true===$current_job->getJobMetaValue('restore_database')) {
@@ -851,7 +849,7 @@ if ('task_restore_database'==$current_task->getTaskName()) {
 					WPBackItUp_Logger::log_error( $restore_logname, __METHOD__, 'Rename snaphsot table error.' );
 
 					$current_task->setStatus( WPBackItUp_Job_Task::ERROR, 212 );
-					fatal_error( $task, '240', 'Database NOT restored.' );
+					wpbackitup_fatal_error( $task, '240', 'Database NOT restored.' );
 
 					return false;
 				}
@@ -866,7 +864,7 @@ if ('task_restore_database'==$current_task->getTaskName()) {
 			WPBackItUp_Logger::log_info( $restore_logname, $log_function, 'Database Items remaining:' . var_export( $tables_remaining_count, true ) );
 			if ( false === $tables_remaining_count ) {
 				$current_task->setStatus( WPBackItUp_Job_Task::ERROR, 212 );
-				fatal_error( $task, '240', 'Database NOT restored.' );
+				wpbackitup_fatal_error( $task, '240', 'Database NOT restored.' );
 
 				return false;
 			} else {
@@ -886,11 +884,11 @@ if ('task_restore_database'==$current_task->getTaskName()) {
 	//DB Restore Complete
 	//WPBackItUp_Logger::log_info($restore_logname,$log_function,'Complete - All tables restored successfully.');
 	$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
-	end_status($task);
+	wpbackitup_end_status($task);
 	WPBackItUp_Logger::log($restore_logname,'**END RESTORE DATABASE**');
 	
 	
-	start_status('update_permalinks');
+	wpbackitup_start_status('update_permalinks');
 
 	//Check job flag
 	if (true===$current_job->getJobMetaValue('restore_update_permalinks')) {
@@ -902,7 +900,7 @@ if ('task_restore_database'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_info($restore_logname,$log_function,'Skipping update permalinks task.');
 	}
 
-	end_status('update_permalinks');
+	wpbackitup_end_status('update_permalinks');
 
 
 	//Update activate plugins - from restored DB/not the onces active in the current site
@@ -939,11 +937,11 @@ if ('task_restore_database'==$current_task->getTaskName()) {
 
 	$WPBackitup->increment_successful_restore_count();
 	$current_job->setStatus(WPBackItUp_Job::COMPLETE);
-	set_status_success();
+	wpbackitup_set_status_success();
 	WPBackItUp_Logger::log($restore_logname,'Restore completed successfully');
 	WPBackItUp_Logger::log($restore_logname,'***END RESTORE***');
 
-	end_restore(null,true);
+	wpbackitup_end_restore(null,true);
 	return true;
 
 }
@@ -954,33 +952,39 @@ return;
 /******************/
 /*** Functions ***/
 /******************/
-function fatal_error($process,$error_code,$error_message, $end=true){
-	global $current_job, $failure, $restore_logname;
+function wpbackitup_fatal_error($process,$error_code,$error_message, $end=true){
+	global $current_job, $failure, $restore_logname, $wpbackitup_restore_error;
+
+	// Kept for the outcome record written by wpbackitup_end_restore() (055).
+	$wpbackitup_restore_error = array(
+		'code'    => (string) $error_code,
+		'message' => (string) $error_message,
+	);
 
 	WPBackItUp_Logger::log_error($restore_logname,__METHOD__,$error_message);
 	$current_job->setStatus(WPBackItUp_Job::ERROR);
 
-	write_response_file_error($error_code,$error_message);
+	wpbackitup_write_response_file_error($error_code,$error_message);
 
-	set_status($process,$failure,true);
-	write_fatal_error_status('error' .$error_code);
+	wpbackitup_set_status($process,$failure,true);
+	wpbackitup_write_fatal_error_status('error' .$error_code);
 
 	if (true===$end) {
-		end_restore();
+		wpbackitup_end_restore();
 	}
 }
 
-function warning($error_code,$warning_message) {
+function wpbackitup_warning($error_code,$warning_message) {
 	global $restore_logname, $status_array,$warning;
 
 	WPBackItUp_Logger::log_warning($restore_logname,__METHOD__, $warning_message);
 
 	//Add warning to array
 	$status_array['warning' .$error_code]=$warning;
-	write_restore_status();
+	wpbackitup_write_restore_status();
 }
 
-function set_status($process,$status,$flush){
+function wpbackitup_set_status($process,$status,$flush){
 	global $status_array,$complete;
 
 	$status_array[$process]=$status;
@@ -994,46 +998,46 @@ function set_status($process,$status,$flush){
 		}
 	}
 
-	if ($flush) write_restore_status();
+	if ($flush) wpbackitup_write_restore_status();
 
 }
 
 //write Response Log
-function write_response_file_error($error_code,$error_message) {
+function wpbackitup_write_response_file_error($error_code,$error_message) {
 
 	$jsonResponse = new stdClass();
 	$jsonResponse->restoreStatus = 'error';
 	$jsonResponse->errorCode = $error_code;
 	$jsonResponse->restoreMessage = $error_message;
 
-	write_response_file($jsonResponse);
+	wpbackitup_write_response_file($jsonResponse);
 }
 
 //write Response Log
-function write_response_file_success() {
+function wpbackitup_write_response_file_success() {
 
 	$jsonResponse = new stdClass();
 	$jsonResponse->backupStatus = 'success';
 	$jsonResponse->backupMessage = 'success';
 
-	write_response_file($jsonResponse);
+	wpbackitup_write_response_file($jsonResponse);
 }
 
 
 //write Response Log
-function write_response_file($JSON_Response) {
+function wpbackitup_write_response_file($JSON_Response) {
 	global $restore_logname;
 
 	$json_response = json_encode($JSON_Response);
 	WPBackItUp_Logger::log($restore_logname,'Write response file:' . $json_response);
 
-	$fh=get_response_file();
-	fwrite($fh, $json_response);
-	fclose($fh);
+	$fh=wpbackitup_get_response_file();
+	fwrite($fh, $json_response); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- writes the restore response file during the background restore.
+	fclose($fh); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the response file.
 }
 
 //Get Response Log
-function get_response_file() {
+function wpbackitup_get_response_file() {
 	global $restore_logname;
 	global $job_id;
 
@@ -1044,7 +1048,7 @@ function get_response_file() {
 	return $filesytem->get_file_handle($response_file_path,false);
 }
 
-function get_job_log_name($timestamp){
+function wpbackitup_get_job_log_name($timestamp){
 
 	$url = home_url();
 	$url = str_replace('http://','',$url);
@@ -1058,7 +1062,7 @@ function get_job_log_name($timestamp){
 }
 
 //Get Status Log
-function get_restore_Log() {
+function wpbackitup_get_restore_Log() {
 	global $restore_logname,$job_id;
 
 	$status_file_name='restore_status_'.$job_id.'.log';
@@ -1068,7 +1072,7 @@ function get_restore_Log() {
 
 }
 
-function write_fatal_error_status($status_code) {
+function wpbackitup_write_fatal_error_status($status_code) {
 	global $status_array,$inactive,$active,$complete,$failure,$warning,$success;
 	
 	//Find the active status and set to failure
@@ -1080,58 +1084,72 @@ function write_fatal_error_status($status_code) {
 
 	//Add failure to array
 	$status_array[$status_code]=$failure;
-	write_restore_status();
+	wpbackitup_write_restore_status();
 }
 
 
 
-function write_restore_status() {
+function wpbackitup_write_restore_status() {
 	global $status_array;
-	$fh=get_restore_Log();
+	$fh=wpbackitup_get_restore_Log();
 	
 	foreach ($status_array as $key => $value) {
-		fwrite($fh, '<div class="' . $key . '">' . $value .'</div>');		
+		fwrite($fh, '<div class="' . $key . '">' . $value .'</div>'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- writes the restore status file during the background restore.
 	}
-	fclose($fh);
+	fclose($fh); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the status file.
 }
 
-function start_status($process){
+function wpbackitup_start_status($process){
 	global $wp_restore,$active;
 
-	set_status($process,$active,true);
+	wpbackitup_set_status($process,$active,true);
 	$wp_restore->save_process_status($process,'started');
 }
 
-function end_status($process){
+function wpbackitup_end_status($process){
 	global $wp_restore,$complete;
 
-	set_status($process,$complete,false);
+	wpbackitup_set_status($process,$complete,false);
 	$wp_restore->save_process_status($process,'completed');
 }
 
 
-function set_status_success(){
+function wpbackitup_set_status_success(){
 	global $status_array,$inactive,$active,$complete,$failure,$warning,$success;
 	global $active;
 
 	$status_array['finalinfo']=$success;
-	write_restore_status();
+	wpbackitup_write_restore_status();
 }
 
-function end_restore($err=null, $success=null){
-	global $current_job, $restore_logname;
+function wpbackitup_end_restore($err=null, $success=null){
+	global $current_job, $restore_logname, $wpbackitup_restore_error;
 
 	if (true===$success) WPBackItUp_Logger::log_info($restore_logname,__METHOD__,'Restore completed: SUCCESS');
 	if (false===$success) WPBackItUp_Logger::log_error($restore_logname,__METHOD__,'Restore completed: ERROR');
 
-	//copy/replace WP debug file
-	$logs_path = WPBACKITUP__PLUGIN_PATH .'logs';
-	$wpdebug_file_path = WPBACKITUP__CONTENT_PATH . '/debug.log';
-	WPBackItUp_Logger::log_info($restore_logname,__METHOD__,'Copy WP Debug: ' .$wpdebug_file_path);
-	if (file_exists($wpdebug_file_path)) {
-		$debug_log = sprintf('%s/wpdebug_%s.log',$logs_path,$current_job->getJobId());
-		copy( $wpdebug_file_path, $debug_log );
+	// The restore has ended (success or error): remove the stashed user row and usermeta (N14).
+	$current_job->clear_restore_stash();
+
+	// Outcome record, written now (after the database import, so the import can't overwrite it), and a
+	// final line in the restore log: the admin learns the result even when the page lost the restore (055).
+	$ok          = true === $success;
+	$error       = is_array( $wpbackitup_restore_error ) ? $wpbackitup_restore_error : array(
+		'code'    => is_scalar( $err ) && null !== $err ? (string) $err : 'unknown',
+		'message' => 'The restore ended with an error; see the restore log.',
+	);
+	$backup_name = (string) $current_job->getJobMetaValue( 'backup_name', '' );
+	if ( ! class_exists( 'WPBackItUp_Restore_Notice' ) ) {
+		include_once __DIR__ . '/class-restore-notice.php';
 	}
+	WPBackItUp_Restore_Notice::record( $ok, $current_job->getJobId(), $backup_name, $ok ? '' : $error['code'], $ok ? '' : $error['message'] );
+	WPBackItUp_Logger::log( $restore_logname, $ok ? 'RESTORE RESULT: complete' : 'RESTORE RESULT: error ' . $error['code'] . ' ' . $error['message'] );
+
+	// Empty the restore staging folder, keeping only its protection files (P9-F2, 055).
+	$removed = WPBackItUp_FileSystem::empty_folder( WPBACKITUP__RESTORE_PATH, array( '.htaccess', 'index.html', 'web.config' ) );
+	WPBackItUp_Logger::log_info( $restore_logname, __METHOD__, 'Restore staging folder emptied: ' . var_export( $removed, true ) . ' entries' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export -- log text.
+
+	// No copy of debug.log into logs/ (F2-2): the Support zip adds a debug.log tail when asked.
 
 	WPBackItUp_Logger::log($restore_logname,'*** END RESTORE ***');
 
@@ -1146,7 +1164,7 @@ function end_restore($err=null, $success=null){
 
 	$log = WPBACKITUP__PLUGIN_PATH .'/logs/'.$log_file_name;
 	if(file_exists($log) ) {
-		readfile($log);
+		readfile($log); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- returns the plugin's own restore status file to the request that ran the restore.
 	}
 
 }

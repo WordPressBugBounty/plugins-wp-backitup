@@ -45,15 +45,13 @@ class WPBackitup_Download_Logs extends WPBackitup_WP_List_Table {
 	 */
 	function __construct(){
 		global $page;
-		
-		error_reporting(0);
+
 		parent::__construct( array(
 			'singular'  => 'download_log',  
 			'plural'    => 'download_logs',
 			'ajax'      => false      
 		 ));
 		 
-		add_action('admin_post_download_backup', array(__CLASS__,'admin_download_backup'));
 	}
 
 	/**
@@ -68,9 +66,9 @@ class WPBackitup_Download_Logs extends WPBackitup_WP_List_Table {
 			case 'create_date':
 			case 'job_name':
 			case 'job_size':
-				return $item[$column_name];
+				return esc_html( $item[ $column_name ] ); // IR-16.
 			default:
-				return print_r($item,true);
+				return esc_html( print_r( $item, true ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r -- unknown column fallback.
 		}
 	}
 	
@@ -90,14 +88,33 @@ class WPBackitup_Download_Logs extends WPBackitup_WP_List_Table {
 	 */
 	function column_job_name($item){
 
-		$actions = array(
-			'delete'  	=> sprintf('<a href="?page=%s&action=%s&delete_log=%s&s=%s" onclick="%s">'.__('Delete', 'wp-backitup').'</a>','wp-backitup-support&tab=download-logs','delete',$item['job_name'],wp_create_nonce('wp-backitup'. "-delete_log"),"return confirm('".__('Are you sure?', 'wp-backitup')."')"),
-			'download'	=> sprintf('<a href="'.$item['job_name'].'" class="logs_backup">'.__('Download', 'wp-backitup').'</a>',$item['job_name'],'download')
-
+		// Every part escaped for its context (IR-16).
+		$delete_url = add_query_arg(
+			array(
+				'page'       => 'wp-backitup-support',
+				'tab'        => 'download-logs',
+				'action'     => 'delete',
+				'delete_log' => rawurlencode( $item['job_name'] ),
+				's'          => wp_create_nonce( 'wp-backitup-delete_log' ),
+			),
+			admin_url( 'admin.php' )
+		);
+		$actions    = array(
+			'delete'   => sprintf(
+				'<a href="%s" onclick="return confirm(\'%s\')">%s</a>',
+				esc_url( $delete_url ),
+				esc_js( __( 'Are you sure?', 'wp-backitup' ) ),
+				esc_html__( 'Delete', 'wp-backitup' )
+			),
+			'download' => sprintf(
+				'<a href="%s" class="logs_backup">%s</a>',
+				esc_attr( $item['job_name'] ),
+				esc_html__( 'Download', 'wp-backitup' )
+			),
 		);
 
 		//Return the title contents
-		return sprintf('%1$s %2$s',$item['job_name'],$this->row_actions($actions));
+		return sprintf( '%1$s %2$s', esc_html( $item['job_name'] ), $this->row_actions( $actions ) );
 	}
 
 	/**
@@ -109,8 +126,8 @@ class WPBackitup_Download_Logs extends WPBackitup_WP_List_Table {
 	function column_cb($item){
 		return sprintf(
 			'<input type="checkbox" name="%1$s[]" value="%2$s" />',
-			$this->_args['singular'],  
-			$item['job_name']               
+			esc_attr( $this->_args['singular'] ),
+			esc_attr( $item['job_name'] )
 		);
 	}
 
@@ -183,13 +200,14 @@ class WPBackitup_Download_Logs extends WPBackitup_WP_List_Table {
 	 */
 	public function process_bulk_action() {
 
-		$nonce  = filter_input( INPUT_POST, '_wpnonce', FILTER_SANITIZE_STRING );
+		$nonce  = isset( $_POST['_wpnonce'] ) && is_string( $_POST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ) : '';
 		$action = 'bulk-' . $this->_args['plural'];
 		if ( false !== wp_verify_nonce( $nonce, $action ) ) {
 			if( 'delete'===$this->current_action() ) {
-				foreach($_POST['download_log'] as $single_val){
+				$download_logs = isset( $_POST['download_log'] ) && is_array( $_POST['download_log'] ) ? array_map( 'sanitize_file_name', wp_unslash( $_POST['download_log'] ) ) : array();
+				foreach ( $download_logs as $single_val ) {
 					$path = WPBACKITUP__LOGS_PATH.'/'.basename(sanitize_file_name($single_val));
-					unlink($path);
+					wp_delete_file( $path );
 				}
 
 				$redirect = get_admin_url(null,'admin.php?page=wp-backitup-support&tab=download-logs' );
@@ -219,24 +237,15 @@ class WPBackitup_Download_Logs extends WPBackitup_WP_List_Table {
 		$fileSystem = new WPBackItUp_FileSystem($this->log_name);
 		$file_list  = $fileSystem->get_fileonly_list($path, $extensions);
 
+		$data = array();
 		foreach($file_list as $file){
 			$create_date = $fileSystem->get_filetime_with_filename($file);
-			$log_name    = explode('logs/',$file);
-			$job_name    = $log_name[1];
+			$job_name    = basename( $file ); // IR-16.
 			$job_size    = $fileSystem->format_file_size_kb(ceil(filesize($file) /1024));
 			$data[]      = array('create_date' => $create_date , 'job_name' =>$job_name , 'job_size'=>$job_size);
 		}
 		
-		function usort_reorder($a,$b){
-			$orderby 	 = isset($_REQUEST['orderby']) ? $_REQUEST['orderby']: "create_date";
-        	$order 		 = isset($_REQUEST['order']) ? $_REQUEST['order']: "desc";
-        	if(isset($orderby) && !empty($orderby)){
-        		$result 	 = strcmp($a[$orderby], $b[$orderby]);	
-        		return ($order==='asc') ? $result : -$result;
-        	}
-		}
-		
-	    usort($data, 'usort_reorder');
+		usort( $data, array( __CLASS__, 'usort_reorder' ) );
 		$this->screen = get_current_screen();
 		$current_page = $this->get_pagenum();        
 		$total_items  = count($data);
@@ -247,5 +256,20 @@ class WPBackitup_Download_Logs extends WPBackitup_WP_List_Table {
 			'per_page'    => $per_page,
 			'total_pages' => ceil($total_items/$per_page)
 		) );
+	}
+
+	/**
+	 * Sort callback for prepare_items() (was a nested global function `usort_reorder`).
+	 *
+	 * @param array $a Row.
+	 * @param array $b Row.
+	 * @return int
+	 */
+	private static function usort_reorder( $a, $b ) {
+		// Sort key and direction from the list table's links: allowlisted (S-7).
+		$orderby = isset( $_REQUEST['orderby'] ) && in_array( $_REQUEST['orderby'], array( 'create_date', 'job_name', 'job_size' ), true ) ? $_REQUEST['orderby'] : 'create_date'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput -- read-only sort, allowlisted.
+		$order   = isset( $_REQUEST['order'] ) && 'asc' === $_REQUEST['order'] ? 'asc' : 'desc'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only sort.
+		$result  = strcmp( $a[ $orderby ], $b[ $orderby ] );
+		return ( 'asc' === $order ) ? $result : -$result;
 	}
 } //end class

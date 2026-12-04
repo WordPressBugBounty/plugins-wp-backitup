@@ -6,7 +6,9 @@
  * Description: Backup your content, settings, themes, plugins and media in just a few simple clicks.
  * Author: WPBackItUp
  * Author URI: https://www.wpbackitup.com
- * Version: 2.1.0
+ * Version: 2.2.1
+ * Requires at least: 6.2
+ * Requires PHP: 7.4
  * Text Domain: wp-backitup
  *
  * License: GPLv2 or later
@@ -32,29 +34,28 @@ define( 'WPBACKITUP__NAMESPACE', 'wp-backitup' );
 define( 'WPBACKITUP__CLASSNAMESPACE', 'WPBackItUp' );
 
 define( 'WPBACKITUP__MAJOR_VERSION', 2);
-define( 'WPBACKITUP__MINOR_VERSION', 1);
-define( 'WPBACKITUP__MAINTENANCE_VERSION', 0); //Dont forget to update version in header on WP release
+define( 'WPBACKITUP__MINOR_VERSION', 2);
+define( 'WPBACKITUP__MAINTENANCE_VERSION', 1 ); // Don't forget to update version in header on WP release.
 define( 'WPBACKITUP__BUILD_VERSION', 0); //Used for hotfix releases
 
 define( 'WPBACKITUP__VERSION',sprintf("%d.%d.%d.%d", WPBACKITUP__MAJOR_VERSION, WPBACKITUP__MINOR_VERSION,WPBACKITUP__MAINTENANCE_VERSION,WPBACKITUP__BUILD_VERSION));
 define( 'WPBACKITUP__DB_VERSION', 5); //DATABASE VERSION - v5 adds events table for event logging system
 
 // Build metadata - automatically updated by Gulp build process
-define( 'WPBACKITUP__BUILD_TIMESTAMP', '2026-01-25 16:44' );
-define( 'WPBACKITUP__BUILD_COMMIT', '7cacc47' );
+define( 'WPBACKITUP__BUILD_TIMESTAMP', '2026-12-04 13:20' );
+define( 'WPBACKITUP__BUILD_COMMIT', 'a540684' );
 
 define( 'WPBACKITUP__DEBUG', false );//verbose logging + unminified script
 
 //define( 'WPBACKITUP__TEST_RUN_HOURLY', true );
-define( 'WPBACKITUP__MINIMUM_WP_VERSION', '3.0' );
+define( 'WPBACKITUP__MINIMUM_WP_VERSION', '6.2' );
 define( 'WPBACKITUP__FRIENDLY_NAME', 'WPBackItUp' );
 define( 'WPBACKITUP__CONTENT_PATH', WP_CONTENT_DIR  );
 define( 'WPBACKITUP__SITE_URL', 'http://www.wpbackitup.com');
 define( 'WPBACKITUP__SECURESITE_URL', 'https://www.wpbackitup.com' );
 define( 'WPBACKITUP__SUPPORTSITE_URL', 'http://support.wpbackitup.com' );
 
-define( 'WPBACKITUP__API_URL', 'https://7aj6amlu38.execute-api.us-east-1.amazonaws.com/prod/v1' );
-define( 'WPBACKITUP__API_URL_V2', 'https://7aj6amlu38.execute-api.us-east-1.amazonaws.com/prod/v2' );
+define( 'WPBACKITUP__API_URL_V2', 'https://7aj6amlu38.execute-api.us-east-1.amazonaws.com/prod/v2' ); // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- license API endpoint called with wp_remote_post(); no scripts, styles or images are loaded from it (readme: External services).
 
 define( 'WPBACKITUP__PLUGIN_FILE_PATH', __FILE__ );//path to main plugin file
 define( 'WPBACKITUP__PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -90,6 +91,10 @@ define( 'WPBACKITUP__TASK_WAIT_SECONDS', 2);
 
 define( 'WPBACKITUP__BACKUP_RETAINED_DAYS', 5);//5 days
 define( 'WPBACKITUP__SUPPORT_EMAIL', 'wpbackitupcomsupport@wpbackitup.freshdesk.com');
+// Default size of the debug.log tail added to a Support request zip (Support form choice; can be set in wp-config.php).
+if ( ! defined( 'WPBACKITUP__SUPPORT_DEBUGLOG_BYTES' ) ) {
+	define( 'WPBACKITUP__SUPPORT_DEBUGLOG_BYTES', 1048576 );
+}
 
 define( 'WPBACKITUP__SQL_BULK_INSERT_SIZE', 1000);
 define( 'WPBACKITUP__ZIP_MAX_FILE_SIZE', 524288000 ); // 104857600, 209715200, 314572800, 419430400, 524288000; # 100-500Mb
@@ -106,9 +111,21 @@ register_activation_hook( __FILE__, array( 'WPBackitup_Admin', 'activate' ) );
 register_deactivation_hook( __FILE__, array( 'WPBackitup_Admin', 'deactivate' ) );
 
 function wpbackitup_modify_cron_schedules($schedules) {
-	$schedules['every_5_minutes'] = array('interval' => 300, 'display'  => sprintf(__('WPBUP - Every %s minutes', 'wp-backitup'), 5));
-	$schedules['every_10_minutes'] = array('interval' => 600, 'display'  => sprintf(__('WPBUP - Every %s minutes', 'wp-backitup'), 10));
-	$schedules['every_30_minutes'] = array('interval' => 1800, 'display'  => sprintf(__('WPBUP - Every %s minutes', 'wp-backitup'), 30));
+	$schedules['every_5_minutes']  = array(
+		'interval' => 300,
+		/* translators: %s: number of minutes */
+		'display'  => sprintf( __( 'WPBUP - Every %s minutes', 'wp-backitup' ), 5 ),
+	);
+	$schedules['every_10_minutes'] = array(
+		'interval' => 600,
+		/* translators: %s: number of minutes */
+		'display'  => sprintf( __( 'WPBUP - Every %s minutes', 'wp-backitup' ), 10 ),
+	);
+	$schedules['every_30_minutes'] = array(
+		'interval' => 1800,
+		/* translators: %s: number of minutes */
+		'display'  => sprintf( __( 'WPBUP - Every %s minutes', 'wp-backitup' ), 30 ),
+	);
 	return $schedules;
 }
 
@@ -254,7 +271,7 @@ function wpbackitup_dependency_notice() {
 	}
 
 	//Display messages on plugins AND wp-backitup only
-	if ( $pagenow == 'plugins.php' || ( isset($_GET['page']) && false !== strpos($_GET['page'],'wp-backitup') ) ) {
+	if ( 'plugins.php' === $pagenow || ( isset( $_GET['page'] ) && false !== strpos( sanitize_key( wp_unslash( $_GET['page'] ) ), 'wp-backitup' ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: the page parameter only decides whether the requirement notices show; nothing changes.
 		//Write the notices to the output buffer
 		if( count($notices)>0 ) {
 			ob_start(); ?>
@@ -273,10 +290,13 @@ function wpbackitup_dependency_notice() {
 add_action('admin_notices','wpbackitup_dependency_notice');
 
 
-// Admin class will not be instantiate if any of these conditions are met
+// Admin class will not be instantiate if any of these conditions are met.
+// WP-CLI always loads it: the activation and deactivation hooks name WPBackitup_Admin, and a CLI run without
+// SHELL/USER (docker exec, cron, CI) otherwise failed with a fatal TypeError on PHP 8 (059).
 if (!is_admin()
     && (!defined('DOING_CRON') || !DOING_CRON)
     && (!defined('XMLRPC_REQUEST') || !XMLRPC_REQUEST)
+	&& ( ! defined( 'WP_CLI' ) || ! WP_CLI )
     && empty($_SERVER['SHELL'])
     && empty($_SERVER['USER'])) {
 

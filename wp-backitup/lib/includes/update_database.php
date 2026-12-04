@@ -201,16 +201,11 @@ function wpbackitup_update_database_routine_4($log_name) {
 
 	$job_control_table  = $wpdb->prefix . "wpbackitup_job_control";
 
-	$sql = "ALTER TABLE $job_control_table
-			CHANGE COLUMN job_name job_name VARCHAR(100)
-			";
-	WPBackItUp_Logger::log_info($log_name,__METHOD__,'UPDATE SQL:'. $sql);
+	WPBackItUp_Logger::log_info( $log_name, __METHOD__, 'UPDATE SQL: ALTER TABLE ' . $job_control_table . ' CHANGE COLUMN job_name job_name VARCHAR(100)' );
 
 	// Database update operations require direct table modification for plugin schema changes
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin update requires direct database access for schema modifications
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Schema changes must execute immediately without caching
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin manages its own table schema updates
-	$wpdb_result = $wpdb->query($sql);
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin update changes its own table schema; must run immediately.
+	$wpdb_result = $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i CHANGE COLUMN job_name job_name VARCHAR(100)', $job_control_table ) );
 	$last_error = $wpdb->last_error;
 	if ($wpdb_result === FALSE && !empty($last_error)) {
 		WPBackItUp_Logger::log_error($log_name,__METHOD__,'Last Error:' .var_export( $last_error,true ) );
@@ -289,13 +284,10 @@ function wpbackitup_create_custom_tables($log_name){
 	WPBackItUp_Logger::log($log_name,'*** DROP JOB TABLES ***');
 
 	//drop the original job table
-	$sql = "DROP TABLE IF EXISTS $old_job_table;";
-	WPBackItUp_Logger::log_info($log_name,__METHOD__,'Drop OLD Job Table:' .$sql);
+	WPBackItUp_Logger::log_info( $log_name, __METHOD__, 'Drop OLD Job Table:' . $old_job_table );
 	// Database cleanup operations require direct table dropping during plugin updates
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin update requires direct database access to drop obsolete tables
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Table drops must execute immediately without caching
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin manages its own table cleanup during updates
-	$wpdb_result = $wpdb->query($sql);
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin update drops its own obsolete tables; must run immediately.
+	$wpdb_result = $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i;', $old_job_table ) );
 	$last_error = $wpdb->last_error;
 	if ($wpdb_result === FALSE && !empty($last_error)) {
 		WPBackItUp_Logger::log_error($log_name,__METHOD__,'Last Error:' .var_export( $last_error,true ) );
@@ -305,13 +297,10 @@ function wpbackitup_create_custom_tables($log_name){
 
 
 	//drop the existing job table
-	$sql = "DROP TABLE IF EXISTS $job_control_table;";
-	WPBackItUp_Logger::log_info($log_name,__METHOD__,'Drop Job Table:' .$sql);
+	WPBackItUp_Logger::log_info( $log_name, __METHOD__, 'Drop Job Table:' . $job_control_table );
 	// Database cleanup operations require direct table dropping during plugin updates
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin update requires direct database access to drop obsolete tables
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Table drops must execute immediately without caching
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin manages its own table cleanup during updates
-	$wpdb_result = $wpdb->query($sql);
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin update drops its own obsolete tables; must run immediately.
+	$wpdb_result = $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i;', $job_control_table ) );
 	$last_error = $wpdb->last_error;
 	if ($wpdb_result === FALSE && !empty($last_error)) {
 		WPBackItUp_Logger::log_error($log_name,__METHOD__,'Last Error:' .var_export( $last_error,true ) );
@@ -320,13 +309,10 @@ function wpbackitup_create_custom_tables($log_name){
 	}
 
 	//drop the existing Task table
-	$sql = "DROP TABLE IF EXISTS $job_tasks_table;";
-	WPBackItUp_Logger::log_info($log_name,__METHOD__,'Drop Task Table:' .$sql);
+	WPBackItUp_Logger::log_info( $log_name, __METHOD__, 'Drop Task Table:' . $job_tasks_table );
 	// Database cleanup operations require direct table dropping during plugin updates
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin update requires direct database access to drop obsolete tables
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Table drops must execute immediately without caching
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin manages its own table cleanup during updates
-	$wpdb_result = $wpdb->query($sql);
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin update drops its own obsolete tables; must run immediately.
+	$wpdb_result = $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i;', $job_tasks_table ) );
 	$last_error = $wpdb->last_error;
 	if ($wpdb_result === FALSE && !empty($last_error)) {
 		WPBackItUp_Logger::log_error($log_name,__METHOD__,'Last Error:' .var_export( $last_error,true ) );
@@ -335,13 +321,10 @@ function wpbackitup_create_custom_tables($log_name){
 	}
 
 	//drop the existing item table
-	$sql = "DROP TABLE IF EXISTS $job_items_table;";
-	WPBackItUp_Logger::log_info($log_name,__METHOD__,'Drop Job Table:' .$sql);
+	WPBackItUp_Logger::log_info( $log_name, __METHOD__, 'Drop Job Table:' . $job_items_table );
 	// Database cleanup operations require direct table dropping during plugin updates
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin update requires direct database access to drop obsolete tables
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Table drops must execute immediately without caching
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin manages its own table cleanup during updates
-	$wpdb_result = $wpdb->query($sql);
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin update drops its own obsolete tables; must run immediately.
+	$wpdb_result = $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i;', $job_items_table ) );
 	$last_error = $wpdb->last_error;
 	if ($wpdb_result === FALSE && !empty($last_error)) {
 		WPBackItUp_Logger::log_error($log_name,__METHOD__,'Last Error:' .var_export( $last_error,true ) );

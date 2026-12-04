@@ -37,6 +37,13 @@ class WPBackItUp_Backup {
     //scheduled,manual,none
     public  $backup_type;
 
+	/**
+	 * Random part of the working and final folder name (IR-04 A); '' for jobs queued before 2.2.0.
+	 *
+	 * @var string
+	 */
+	private $folder_secret = '';
+
     //private static $lockFileName;
    // private static $lockFile;
 
@@ -53,10 +60,11 @@ class WPBackItUp_Backup {
 	 * @param        $log_name
 	 * @param string $backup_name
 	 * @param string $backup_type
+	 * @param string $folder_secret Random part of the folder name (IR-04 A); empty for jobs queued before 2.2.0.
 	 *
 	 * @throws Exception
 	 */
-	function __construct($log_name,$backup_name, $backup_type) {
+	public function __construct( $log_name, $backup_name, $backup_type, $folder_secret = '' ) {
 		global $WPBackitup;
 		try {
 			$this->log_name = 'debug_backup';//default log name
@@ -74,7 +82,9 @@ class WPBackItUp_Backup {
 			$this->backup_name=$backup_name;
 			//$this->backup_filename=$backup_name . '.tmp';
 
-			$backup_project_path = WPBACKITUP__BACKUP_PATH .'/TMP_'. $backup_name .'/';
+			// TMP_<secret>_<job name> while it runs; rename_backup_folder() strips the TMP_ (IR-04 A).
+			$this->folder_secret = self::is_folder_secret( $folder_secret ) ? $folder_secret : '';
+			$backup_project_path = WPBACKITUP__BACKUP_PATH . '/TMP_' . ( '' !== $this->folder_secret ? $this->folder_secret . '_' : '' ) . $backup_name . '/';
 
 			$backup_folder_root =WPBACKITUP__BACKUP_PATH  .'/';
 			$restore_folder_root = WPBACKITUP__RESTORE_FOLDER;
@@ -169,8 +179,174 @@ class WPBackItUp_Backup {
     }
 
 	/**
+	 * True for a folder secret this version generates: 16 characters of [A-Za-z0-9] (IR-04 A).
+	 *
+	 * @param mixed $secret Value from the job meta.
+	 * @return bool
+	 */
+	public static function is_folder_secret( $secret ) {
+		return is_string( $secret ) && 1 === preg_match( '/^[A-Za-z0-9]{16}$/D', $secret );
+	}
+
+	/**
+	 * Folder for an uploaded or imported archive of backup $job_name (IR-04 B).
+	 * The folder of a completed backup job with that name (so all archives of one backup
+	 * land together), else a new <16 random>_<job name> folder (not created here). A job's
+	 * folder that is still unprefixed (made before 2.2.0) is given its prefix first (IR2-02),
+	 * so a new upload never lands in a guessable folder. Always a direct child of the backup root.
+	 *
+	 * @param string $job_name Job name taken from the archive name.
+	 * @return string Folder path, no trailing slash.
+	 */
+	public static function import_folder_path( $job_name ) {
+		$root = WPBACKITUP__BACKUP_PATH;
+		$jobs = WPBackItUp_Job::get_jobs_by_job_name( WPBackItUp_Job::BACKUP, $job_name, WPBackItUp_Job::COMPLETE );
+		if ( is_array( $jobs ) ) {
+			foreach ( $jobs as $job ) {
+				$path = $job->getBackupFolderPath();
+				if ( is_string( $path ) && '' !== $path && is_dir( $path ) && dirname( realpath( $path ) ) === realpath( $root ) ) {
+					if ( basename( realpath( $path ) ) === $job_name ) {
+						$prefixed = self::prefix_unprefixed_folder( $path );
+						if ( false !== $prefixed ) {
+							return $prefixed;
+						}
+					}
+					return untrailingslashit( $path );
+				}
+			}
+		}
+		return $root . '/' . wp_generate_password( 16, false, false ) . '_' . $job_name;
+	}
+
+	/**
+	 * Give one unprefixed backup folder (named after its job, as uploads and imports were
+	 * before 2.2.0) a random 16-character prefix (IR2-02). Rename only, never delete. The
+	 * backup_zip_files meta of every backup job whose folder it is gets the new paths; if a
+	 * meta write fails, the jobs already rewritten get their old paths back and the folder is
+	 * renamed back.
+	 *
+	 * @param string $folder Folder path.
+	 * @return string|false New folder path, or false when nothing was renamed.
+	 */
+	public static function prefix_unprefixed_folder( $folder ) {
+		$root = realpath( WPBACKITUP__BACKUP_PATH );
+		$real = is_string( $folder ) ? realpath( $folder ) : false;
+		if ( false === $root || false === $real || ! is_dir( $real ) || is_link( untrailingslashit( $folder ) ) || dirname( $real ) !== $root ) {
+			return false;
+		}
+		$name = basename( $real );
+		if ( 0 === strpos( $name, 'TMP_' ) || 0 === strpos( $name, 'DLT_' ) ) {
+			return false;
+		}
+		$owners = array();
+		$jobs   = WPBackItUp_Job::get_jobs_by_job_name( WPBackItUp_Job::BACKUP, $name );
+		foreach ( is_array( $jobs ) ? $jobs : array() as $job ) {
+			$path = $job->getBackupFolderPath();
+			if ( is_string( $path ) && '' !== $path && realpath( $path ) === $real ) {
+				$owners[] = $job;
+			}
+		}
+		if ( ! $owners ) {
+			return false; // Not a job's own unprefixed folder (a prefixed one, or an orphan).
+		}
+		$new = $root . DIRECTORY_SEPARATOR . wp_generate_password( 16, false, false ) . '_' . $name;
+		if ( file_exists( $new ) || ! @rename( $real, $new ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename -- failure is logged and handled.
+			WPBackItUp_Logger::log_error( 'debug_backup', __METHOD__, 'Folder not renamed: ' . $name );
+			return false;
+		}
+		$done = array();
+		foreach ( $owners as $job ) {
+			$old = (array) $job->getJobMetaValue( 'backup_zip_files', array() );
+			$map = array();
+			foreach ( $old as $path => $size ) {
+				$map[ $new . DIRECTORY_SEPARATOR . basename( $path ) ] = $size;
+			}
+			if ( ! $job->setJobMetaValue( 'backup_zip_files', $map ) ) {
+				foreach ( $done as $pair ) {
+					$pair[0]->setJobMetaValue( 'backup_zip_files', $pair[1] );
+				}
+				@rename( $new, $real ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename -- rollback; the result is logged.
+				WPBackItUp_Logger::log_error( 'debug_backup', __METHOD__, 'Job meta not updated, folder renamed back: ' . $name . ' (' . ( is_dir( $real ) ? 'restored' : 'NOT restored' ) . ')' );
+				return false;
+			}
+			$done[] = array( $job, $old );
+		}
+		WPBackItUp_Logger::log_info( 'debug_backup', __METHOD__, 'Unprefixed backup folder given a random prefix: ' . $name . ' (' . count( $owners ) . ' job(s))' );
+		return $new;
+	}
+
+	/**
+	 * Prefix the unprefixed backup folders left by uploads and imports before 2.2.0, at most
+	 * $limit per run (IR2-02; the daily cleanup calls it until none are left). Nothing is done
+	 * while a restore is queued or running.
+	 *
+	 * @param int $limit Maximum folders renamed.
+	 * @return int Folders renamed.
+	 */
+	public static function prefix_unprefixed_folders( $limit = 20 ) {
+		if ( false !== WPBackItUp_Job::is_job_queued_active( WPBackItUp_Job::RESTORE ) ) {
+			return 0;
+		}
+		$renamed = 0;
+		$folders = glob( WPBACKITUP__BACKUP_PATH . '/*', GLOB_ONLYDIR );
+		foreach ( is_array( $folders ) ? $folders : array() as $folder ) {
+			if ( $renamed >= $limit ) {
+				break;
+			}
+			if ( false !== self::prefix_unprefixed_folder( $folder ) ) {
+				++$renamed;
+			}
+		}
+		return $renamed;
+	}
+
+	/**
+	 * Job names a backup folder can belong to, most specific first (IR-04 G).
+	 * Shapes: TMP_<secret>_<job> and TMP_<job> (running or failed), <prefix>_<job> (finished;
+	 * prefix 10 or 16 of [A-Za-z0-9]), <job> (uploaded or imported before 2.2.0). The folder
+	 * name itself is always a candidate, so a job name that looks like a prefix is still found.
+	 * DLT_ folders (deleted backups) have none.
+	 *
+	 * @param string $folder Folder name or path.
+	 * @return string[]
+	 */
+	public static function job_name_candidates( $folder ) {
+		$name = basename( (string) $folder );
+		if ( '' === $name || 0 === strpos( $name, 'DLT_' ) ) {
+			return array();
+		}
+		$candidates = array();
+		if ( 0 === strpos( $name, 'TMP_' ) ) {
+			$name = substr( $name, 4 );
+		}
+		if ( 1 === preg_match( '/^(?:[A-Za-z0-9]{16}|[A-Za-z0-9]{10})_(.+)$/D', $name, $m ) ) {
+			$candidates[] = $m[1];
+		}
+		$candidates[] = $name;
+		return array_values( array_unique( array_filter( $candidates, 'strlen' ) ) );
+	}
+
+	/**
+	 * The backup job name a folder belongs to, or false when no backup job has any of its candidate names.
+	 *
+	 * @param string $folder Folder name or path.
+	 * @return string|false
+	 */
+	public static function job_name_from_folder( $folder ) {
+		foreach ( self::job_name_candidates( $folder ) as $candidate ) {
+			if ( false !== WPBackItUp_Job::get_jobs_by_job_name( WPBackItUp_Job::BACKUP, $candidate ) ) {
+				return $candidate;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Purge backups that don't have job control record
 	 *  - job control records are purged first so orphaned folders should be deleted.
+	 *  - a folder is an orphan only when no backup job (any status, so also queued and
+	 *    active ones) has any of its candidate names (IR-04 G: an unprefixed folder whose
+	 *    job name contains "_" was deleted before).
 	 *
 	 */
 	public function purge_orphaned_backups() {
@@ -180,19 +356,9 @@ class WPBackItUp_Backup {
 		$folder_list = glob($this->backup_folder_root . '*', GLOB_ONLYDIR);
 		foreach ($folder_list as $key => $folder)
 		{
-
-			//Check for job control record
-			$folder_name = basename($folder);
-
-			//Check for the secure prefix on the folder name - may not always exist
-			$delimiter_count = substr_count ($folder_name,"_");
-			if ($delimiter_count>=2){
-				$folder_name =substr($folder_name,strpos($folder_name,"_")+1);
-			}
-
-			$job = WPBackItUp_Job::get_jobs_by_job_name(WPBackItUp_Job::BACKUP,$folder_name);
+			$job_name = self::job_name_from_folder( $folder );
 			//If no jobs found then purge
-			if(false===$job){
+			if ( false === $job_name ) {
 				if (file_exists($folder)) {
 
 					WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Directory to be deleted: ' . $folder);
@@ -231,7 +397,7 @@ class WPBackItUp_Backup {
 			if (count( $file_list )>1){
 
                 global $WPBackitup;
-                $WPBackitup->dispatch_async_tasks(Processors::FILE_CLEANUP, $file_list);
+				$WPBackitup->dispatch_async_tasks( WPBackItUp_Processors::FILE_CLEANUP, $file_list );
 				WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Cleanup job dispatched.');
 	
 			}
@@ -326,7 +492,7 @@ class WPBackItUp_Backup {
 	public function backup_folder_exists(){
         $path=$this->backup_project_path;
 	    WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Is folder writeable: ' .$path);
-        if(is_writeable($path)) {
+        if ( wp_is_writable( $path ) ) {
 	        WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Folder IS writeable');
             return true;
         }
@@ -461,7 +627,7 @@ class WPBackItUp_Backup {
         if(empty($sql_files)){
             $sql_files   = $file_system->get_fileonly_list($search_path, $file_type);
             // delete DB file if exist for first time.
-            @unlink($toFile_path);
+			wp_delete_file( $toFile_path );
         }
 
         foreach ( $sql_files as $i => $file ) {
@@ -470,7 +636,7 @@ class WPBackItUp_Backup {
                 return count($sql_files);
             }
             if ( false === $file_system->append_file_chunked($file,$toFile_path)){
-                @unlink($toFile_path); //delete DB file
+				wp_delete_file( $toFile_path ); // delete DB file.
                 WPBackItUp_Logger::log_warning($this->log_name,__METHOD__, 'Could not merge SQL file:' . $file);
 
                 return false;
@@ -1228,7 +1394,7 @@ class WPBackItUp_Backup {
 			if (true===$backupset_found) {
 
                 global $WPBackitup;
-                $WPBackitup->dispatch_async_tasks(Processors::FILE_CLEANUP, $file_list);
+				$WPBackitup->dispatch_async_tasks( WPBackItUp_Processors::FILE_CLEANUP, $file_list );
 
 				WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Cleanup support zips job dispatched.');
 			}
@@ -1285,7 +1451,7 @@ class WPBackItUp_Backup {
                 if ($zip->add_file($manifest_file,$target_item_path)) {
                     $zip->close();//close the zip
 	                WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'End -  Manifest created.');
-	                @unlink($manifest_file);
+					wp_delete_file( $manifest_file );
                     return true;
                 }
              }else{
@@ -1293,7 +1459,7 @@ class WPBackItUp_Backup {
             }
 		}
 
-		@unlink($manifest_file);
+		wp_delete_file( $manifest_file );
 		WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'End -  Manifest not created.');
 		return false;
 	}
@@ -1328,9 +1494,10 @@ class WPBackItUp_Backup {
 
         $backup_project_path = $this->backup_project_path;
 
-        //remove the 4 character prefix
-		$new_prefix=wp_generate_password(10,false,false)."_";
-        $new_backup_path = str_replace('TMP_',$new_prefix,$backup_project_path);
+		// TMP_<secret>_<job> becomes <secret>_<job>; an old-style TMP_<job> gets a new random prefix (IR-04 A, Q4: 16 characters).
+		$folder          = basename( untrailingslashit( $backup_project_path ) );
+		$new_folder      = '' !== $this->folder_secret ? substr( $folder, 4 ) : wp_generate_password( 16, false, false ) . '_' . substr( $folder, 4 );
+		$new_backup_path = trailingslashit( dirname( untrailingslashit( $backup_project_path ) ) ) . $new_folder . '/';
 
         $file_system = new WPBackItUp_FileSystem($this->log_name);
         if (! $file_system->rename_file($backup_project_path,$new_backup_path)){

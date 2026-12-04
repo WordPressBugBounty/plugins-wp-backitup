@@ -109,7 +109,6 @@ class WPBackItUp_API {
 
 		WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'Authorization check for: ' . $method_name);
 		WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'User can manage_options: ' . (current_user_can( 'manage_options' ) ? 'true' : 'false'));
-		WPBackItUp_Logger::log_info($this->log_name, __METHOD__, 'Security parameter: ' . (isset($_REQUEST['security']) ? $_REQUEST['security'] : 'NOT SET'));
 
 		//Make sure user is admin
 		if ( ! current_user_can( 'manage_options' ) ) {
@@ -223,8 +222,18 @@ class WPBackItUp_API {
 		try {
 			if (! $this->is_authorized(__METHOD__)) return;
 
-			$form_data= $_POST['data'];
-			//error_log(var_export($form_data,true));
+			// Only the schedule's own keys are kept (IR-14). days: exactly 7 values, stored as 'true'/'false'.
+			$posted    = isset( $_POST['data'] ) && is_array( $_POST['data'] ) ? wp_unslash( $_POST['data'] ) : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- is_authorized() checks the nonce; each field is sanitized below.
+			$form_data = array();
+			foreach ( array( 'name', 'frequency', 'start_date', 'start_time', 'enabled', 'repeat_on' ) as $key ) {
+				$form_data[ $key ] = isset( $posted[ $key ] ) && is_scalar( $posted[ $key ] ) ? $posted[ $key ] : '';
+			}
+			if ( isset( $posted['days'] ) && is_array( $posted['days'] ) && 7 === count( $posted['days'] ) ) {
+				$form_data['days'] = array();
+				foreach ( array_values( $posted['days'] ) as $day ) {
+					$form_data['days'][] = in_array( $day, array( true, 1, '1', 'true' ), true ) ? 'true' : 'false';
+				}
+			}
 
 			$errors     = array();
 			$this->validate_field($form_data['name'], 'name', $errors,null,false);
@@ -238,17 +247,20 @@ class WPBackItUp_API {
 			//remove the time zone info
 			$start_date =  preg_replace('/( \(.*)$/','',$form_data['start_date']);
 			$start_date = strtotime($start_date);
-			$form_data['start_date'] = date('Y-m-d', $start_date);
+			$form_data['start_date'] = gmdate( 'Y-m-d', $start_date );
 			//error_log(var_export($form_data['start_date'],true));
 
 			//If weekly then days of the week are required
 			$days_required = 'week' == $form_data['frequency'] ? true : false;
 			//error_log(var_export($days,true));
 			if ($days_required){
-				if (! is_array($form_data['days']) || count($form_data['days'])<7) {
+				if ( ! isset( $form_data['days'] ) ) {
 					$errors['days'] = __('Invalid input', 'wp-backitup');
 				}
 
+			} elseif ( ! isset( $form_data['days'] ) ) {
+				// The scheduler reads days for every schedule: no day selected.
+				$form_data['days'] = array_fill( 0, 7, 'false' );
 			}
 
 			//If monthly then day is required
@@ -290,7 +302,7 @@ class WPBackItUp_API {
 		if (! $required && empty($value)) return true;
 
 		if (!empty($value)) {
-			$value = filter_var($value, FILTER_SANITIZE_STRING);
+			$value = is_scalar( $value ) ? sanitize_text_field( (string) $value ) : ''; // Q-4: FILTER_SANITIZE_STRING is deprecated.
 			if ($required && empty($value)) {
 				$errors[$field] = __('Invalid input', 'wp-backitup');
 				return false;
@@ -300,7 +312,8 @@ class WPBackItUp_API {
 			if (!empty($value_list) && is_array($value_list)) {
 				//error_log(var_export($value_list,true));
 				if ( ! in_array( $value, $value_list ) ) {
-					$errors[ $field ] = __( 'Invalid Value (' .$value . ')', 'wp-backitup' );
+					/* translators: %s: the rejected value */
+					$errors[ $field ] = sprintf( __( 'Invalid Value (%s)', 'wp-backitup' ), $value );
 				}
 			}
 

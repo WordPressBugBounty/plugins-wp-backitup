@@ -32,7 +32,7 @@ class WPBackItUp_Welcome {
 
 		$this->render_header();
 
-		$selected = isset( $_GET['tab'] ) ? $_GET['tab'] : 'getting-started';
+		$selected = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'getting-started'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: the tab parameter only selects which tab is shown; nothing changes.
 		if ($selected == 'getting-started') $this->getting_started_screen();
 		if ($selected == 'whats-new') $this->whats_new_screen();
 		if ($selected == 'premium') $this->premium_screen();
@@ -51,7 +51,7 @@ class WPBackItUp_Welcome {
 	 * @return void
 	 */
 	private function tabs() {
-		$selected = isset( $_GET['tab'] ) ? $_GET['tab'] : 'getting-started';
+		$selected = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'getting-started'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: the tab parameter only selects which tab is shown; nothing changes.
 
 		?>
 		<h1 class="nav-tab-wrapper">
@@ -115,11 +115,9 @@ class WPBackItUp_Welcome {
 		?>
 		<div id="wpbackitup-header">
 			<img class="wpbackitup-badge" src="<?php echo esc_url( WPBACKITUP__PLUGIN_URL . 'images/wpbackitup-logo.png' ); ?>" alt="<?php esc_attr_e( 'WPBackItUp', 'wp-backitup' ); ?>" / >
-			<!-- translators: %s: Plugin version number -->
-			<h1><?php printf( esc_html__( 'Welcome to WPBackItUp %s', 'wp-backitup' ), esc_html( $this->display_version ) ); ?></h1>
+			<h1><?php /* translators: %s: Plugin version number */ printf( esc_html__( 'Welcome to WPBackItUp %s', 'wp-backitup' ), esc_html( $this->display_version ) ); ?></h1>
 			<p class="about-text">
-				<!-- translators: %s: Plugin version number -->
-				<?php printf( esc_html__( 'Thank you for updating to the latest version! WPBackItUp %s is ready to make sure your site is backed up quickly, securely, and completely!', 'wp-backitup' ), esc_html( $this->display_version ) ); ?>
+				<?php /* translators: %s: Plugin version number */ printf( esc_html__( 'Thank you for updating to the latest version! WPBackItUp %s is ready to make sure your site is backed up quickly, securely, and completely!', 'wp-backitup' ), esc_html( $this->display_version ) ); ?>
 			</p>
 		</div>
 		<?php
@@ -221,8 +219,7 @@ class WPBackItUp_Welcome {
 						<h4><?php esc_html_e( 'Phenomenal Support','wp-backitup' );?></h4>
 						<?php echo wp_kses_post( WPBackItUp_Utility::get_anchor_with_utm( esc_html__('Get support','wp-backitup'), 'support/home', 'getting+started', 'support', WPBACKITUP__SUPPORTSITE_URL ) ); ?>
 
-						<!-- translators: %s: Link to support portal -->
-						<p><?php printf( esc_html__( 'We do our best to provide the best product possible but if you run into trouble then support is just a few clicks away. To get help or if you have a question, simply open a ticket using our %s.', 'wp-backitup'), wp_kses_post( WPBackItUp_Utility::get_anchor_with_utm( esc_html__('support portal','wp-backitup'), 'support/home', 'getting+started', 'support', WPBACKITUP__SUPPORTSITE_URL ) ) );?></p>
+						<p><?php /* translators: %s: Link to support portal */ printf( esc_html__( 'We do our best to provide the best product possible but if you run into trouble then support is just a few clicks away. To get help or if you have a question, simply open a ticket using our %s.', 'wp-backitup' ), wp_kses_post( WPBackItUp_Utility::get_anchor_with_utm( esc_html__( 'support portal', 'wp-backitup' ), 'support/home', 'getting+started', 'support', WPBACKITUP__SUPPORTSITE_URL ) ) ); ?></p>
 
 <!--						<h4>--><?php //_e( 'Need Even Faster Support?', 'wp-backitup' );?><!--</h4>-->
 <!--						<p>--><?php //printf(__( 'Our %s system is there for customers that need faster or more in-depth assistance.', 'wp-backitup' ),WPBackItUp_Utility::get_anchor_with_utm(__('Priority Support','wp-backitup'),'priority-support' ,'getting+started','support',WPBACKITUP__SECURESITE_URL));?><!--</p>-->
@@ -231,8 +228,7 @@ class WPBackItUp_Welcome {
 <!--						<p>--><?php //printf(__( 'Our Site Migration experts have helped hundreds of WPBackItUp customers migrate their sites and now you can take advantage of that experience with our WordPress %s. Let our experts save you time and headaches by doing it for you!', 'wp-backitup' ),WPBackItUp_Utility::get_anchor_with_utm(__('Site Migration Service','wp-backitup'),'wordpress-site-migration' ,'getting+started','support',WPBACKITUP__SECURESITE_URL));?><!--</p>-->
 
 						<h4><?php esc_html_e( 'Tools Tools Tools...','wp-backitup' );?></h4>
-						<!-- translators: %s: Link to WPBackItUp Tools List -->
-						<p><?php printf( esc_html__( 'Great web sites and businesses are built with great tools and products that help you achieve your goals as efficiently as possible.  My team and I  have spent a tremendous amount of time and effort evaluating tools to help run our WordPress powered website and business. And now you can leverage all our hard work and my 20+ years experience in the software industry with a simple mouse click.  The %s is a growing list of tools and products we use at WPBackItUp to enhance our websites and businesses.  Please feel free to use our experience to empower, enhance and accelerate your sites and businesses.', 'wp-backitup' ), wp_kses_post( WPBackItUp_Utility::get_anchor_with_utm( esc_html__('WPBackItUp Tools List','wp-backitup'), 'tools', 'getting+started', 'tools', WPBACKITUP__SECURESITE_URL ) ) );?></p>
+						<p><?php /* translators: %s: Link to WPBackItUp Tools List */ printf( esc_html__( 'Great web sites and businesses are built with great tools and products that help you achieve your goals as efficiently as possible.  My team and I  have spent a tremendous amount of time and effort evaluating tools to help run our WordPress powered website and business. And now you can leverage all our hard work and my 20+ years experience in the software industry with a simple mouse click.  The %s is a growing list of tools and products we use at WPBackItUp to enhance our websites and businesses.  Please feel free to use our experience to empower, enhance and accelerate your sites and businesses.', 'wp-backitup' ), wp_kses_post( WPBackItUp_Utility::get_anchor_with_utm( esc_html__( 'WPBackItUp Tools List', 'wp-backitup' ), 'tools', 'getting+started', 'tools', WPBACKITUP__SECURESITE_URL ) ) ); ?></p>
 
 
 				</div>
@@ -245,13 +241,11 @@ class WPBackItUp_Welcome {
 				<div class="feature-section two-col">
 					<div class="col">
 						<h4><?php esc_html_e( 'Get Notified of New Releases','wp-backitup' );?></h4>
-						<!-- translators: %s: Link to newsletter signup -->
-						<p><?php printf( esc_html__( 'New features that make WPBackItUp even more powerful are released often. Subscribe to our newsletter to stay up to date with our latest releases. %s to ensure you do not miss a release!', 'wp-backitup' ), wp_kses_post( WPBackItUp_Utility::get_anchor_with_utm( esc_html__('Sign up now','wp-backitup'), 'subscribe', 'getting+started', 'subscribe', WPBACKITUP__SECURESITE_URL ) ) );?></p>
+						<p><?php /* translators: %s: Link to newsletter signup */ printf( esc_html__( 'New features that make WPBackItUp even more powerful are released often. Subscribe to our newsletter to stay up to date with our latest releases. %s to ensure you do not miss a release!', 'wp-backitup' ), wp_kses_post( WPBackItUp_Utility::get_anchor_with_utm( esc_html__( 'Sign up now', 'wp-backitup' ), 'subscribe', 'getting+started', 'subscribe', WPBACKITUP__SECURESITE_URL ) ) ); ?></p>
 					</div>
 					<div class="col">
 						<h4><?php esc_html_e( 'Get Alerted About New Tutorials', 'wp-backitup' );?></h4>
-						<!-- translators: %s: Link to newsletter signup -->
-						<p><?php printf( esc_html__( '%s to hear about the latest tutorials that explain how to take WPBackItUp further.', 'wp-backitup' ), wp_kses_post( WPBackItUp_Utility::get_anchor_with_utm( esc_html__('Sign up now','wp-backitup'), 'subscribe', 'getting+started', 'subscribe', WPBACKITUP__SECURESITE_URL ) ) );?></p>
+						<p><?php /* translators: %s: Link to newsletter signup */ printf( esc_html__( '%s to hear about the latest tutorials that explain how to take WPBackItUp further.', 'wp-backitup' ), wp_kses_post( WPBackItUp_Utility::get_anchor_with_utm( esc_html__( 'Sign up now', 'wp-backitup' ), 'subscribe', 'getting+started', 'subscribe', WPBACKITUP__SECURESITE_URL ) ) ); ?></p>
 					</div>
 
 				</div>
@@ -270,8 +264,7 @@ class WPBackItUp_Welcome {
 	 */
 	private function whats_new_screen() {
 		?>
-			<!-- translators: %s: Plugin version number -->
-			<p class="about-description"><?php printf( esc_html__( 'Below are just a few highlights for version %s. ', 'wp-backitup' ), esc_html( $this->display_version ) ); ?></p>
+			<p class="about-description"><?php /* translators: %s: Plugin version number */ printf( esc_html__( 'Below are just a few highlights for version %s. ', 'wp-backitup' ), esc_html( $this->display_version ) ); ?></p>
 
 			<div class="changelog">
 				<h2><?php esc_html_e( 'New Features', 'wp-backitup' );?></h2>

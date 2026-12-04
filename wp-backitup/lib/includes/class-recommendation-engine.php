@@ -49,14 +49,15 @@ class WPBackItUp_Recommendation_Engine {
 			$table_name = $wpdb->prefix . 'wpbackitup_events';
 
 			// Get recent events
-			$sql = $wpdb->prepare(
-				"SELECT * FROM $table_name
-				 WHERE timestamp >= DATE_SUB(NOW(), INTERVAL %d HOUR)
-				 ORDER BY timestamp DESC",
-				$hours
+			$events = $wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT * FROM %i
+					 WHERE timestamp >= DATE_SUB(NOW(), INTERVAL %d HOUR)
+					 ORDER BY timestamp DESC',
+					$table_name,
+					$hours
+				)
 			);
-
-			$events = $wpdb->get_results($sql);
 
 			if (empty($events)) {
 				WPBackItUp_Logger::log_info(self::$log_name, __METHOD__, 'No recent events found');

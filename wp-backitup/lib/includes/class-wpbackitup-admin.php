@@ -40,6 +40,38 @@ class WPBackitup_Admin {
     protected $dir_cleanup_processor;
 
     // Default plugin options
+	/**
+	 * Settings the Settings page saves through ajax_backup_set_settings() (S-2): exactly the
+	 * fields its form posts. Anything else (license, version, counters, internal options) is ignored.
+	 */
+	const SETTINGS_KEYS = array(
+		'notification_email',
+		'backup_retained_number',
+		'logging',
+		'single_file_db',
+		'single_file_backupset',
+		'rversion_compare',
+		'remove_supporting_zip_files',
+		'backup_plugins_filter',
+		'backup_themes_filter',
+		'backup_uploads_filter',
+		'backup_others_filter',
+		'backup_dbtables_filter_list',
+		'backup_dbtables_batch_size',
+		'backup_sql_merge_batch_size',
+		'backup_sql_batch_size',
+		'backup_plugins_batch_size',
+		'backup_themes_batch_size',
+		'backup_uploads_batch_size',
+		'backup_others_batch_size',
+		'backup_zip_max_size',
+		'backup_max_timeout',
+		'delete_all',
+		'safe_sync',
+		'beta_updates',
+		'event_logging_enabled',
+	);
+
     public $defaults = array(
         'logging' => 0,
         'notification_email' => "",
@@ -127,6 +159,11 @@ class WPBackitup_Admin {
 		//License Class
 		require_once plugin_dir_path( dirname( __FILE__ ) ) . 'includes/class-license.php';
 
+		// Logs folder exposure self-check (F2-5).
+		require_once __DIR__ . '/class-exposure-check.php';
+		require_once __DIR__ . '/class-restore-notice.php';
+		require_once __DIR__ . '/class-zip-notice.php';
+
 	}
 
     /**
@@ -146,6 +183,11 @@ class WPBackitup_Admin {
 	    // Route requests for form processing
 	    add_action( 'admin_init', array( &$this, 'maybe_update' ) );
 	    add_action( 'admin_init', array( &$this, 'route' ) );
+
+		// Daily check that the logs folder is not served by the web server (F2-5).
+		WPBackItUp_Exposure_Check::init();
+		WPBackItUp_Restore_Notice::init();
+		WPBackItUp_Zip_Notice::init();
 
         // Add a settings link next to the "Deactivate" link on the plugin listing page
         add_filter( 'plugin_action_links', array( &$this, 'plugin_action_links' ), 10, 2 );
@@ -185,7 +227,6 @@ class WPBackitup_Admin {
         add_action($ajax_prefix .'delete_file', array( &$this,'ajax_delete_backup'));
 
 	    //Safe Upload Action
-	    add_action($ajax_prefix .'safe_upload', array( &$this,'ajax_safe_upload'));
 
         //Single backup zip file list
         add_action($ajax_prefix .'backup_zip_filelist', array( &$this,'ajax_get_backup_zip_filelist'));
@@ -197,9 +238,6 @@ class WPBackitup_Admin {
         // Get and Set all settings via Ajax
         add_action($ajax_prefix .'get_settings', array( &$this,'ajax_backup_get_settings'));
         add_action($ajax_prefix .'set_settings', array( &$this,'ajax_backup_set_settings'));
-
-        //View Log Action
-        add_action('admin_post_viewlog', array( &$this,'admin_viewlog'));
 
 	    //Download Backup
 	    add_action('admin_post_download_backup', array( &$this,'admin_download_backup'));
@@ -251,10 +289,6 @@ class WPBackitup_Admin {
 	        add_submenu_page( $this->namespace, __('Premium', 'wp-backitup'), sprintf("%s <span class='dashicons dashicons-admin-network wpbackitup-get-premium'></span>",__('Get Premium','wp-backitup')), 'administrator', $this->namespace.'-about&tab=premium', array( &$this, 'admin_about_page' ) );
         }
 
-	    //show test page when true AND localhost
-        if (WPBACKITUP__DEBUG===true && ($_SERVER['HTTP_HOST']=='localhost' || '.dev'==substr($_SERVER['HTTP_HOST'],-4))){
-            add_submenu_page( $this->namespace, 'Test', 'Test', 'administrator', $this->namespace.'-test', array( &$this, 'admin_test_page' ) );
-        }
         // remove duplicate submenu page. wp limitations //
         // http://wordpress.stackexchange.com/questions/16401/remove-duplicate-main-submenu-in-admin
         remove_submenu_page($this->namespace,$this->namespace);
@@ -263,13 +297,18 @@ class WPBackitup_Admin {
 
     public  function load_resources() {
 
+		// Asset versions: the file's modification time on a -dev build, else the plugin version (F2, 037).
+		$asset_ver = function ( $relative_path ) {
+			return WPBackItUp_Utility::asset_version( WPBACKITUP__PLUGIN_PATH . $relative_path, $this->version );
+		};
+
 	    // Admin Stylesheet
-	    wp_register_style( "{$this->namespace}-admin", WPBACKITUP__PLUGIN_URL . "css/wp-backitup-admin.min.css", array(), $this->version, 'screen' );
+		wp_register_style( "{$this->namespace}-admin", WPBACKITUP__PLUGIN_URL . 'css/wp-backitup-admin.min.css', array(), $asset_ver( 'css/wp-backitup-admin.min.css' ), 'screen' );
         
         // Use unminified JS when WPBACKITUP__DEBUG is true or WordPress SCRIPT_DEBUG is enabled
         $use_minified = !( (defined('WPBACKITUP__DEBUG') && WPBACKITUP__DEBUG) || (defined('SCRIPT_DEBUG') && SCRIPT_DEBUG) );
         $admin_js_file = $use_minified ? 'js/wp-backitup-admin.min.js' : 'js/wp-backitup-admin.js';
-        wp_register_script( "{$this->namespace}-admin", WPBACKITUP__PLUGIN_URL . $admin_js_file, array( 'jquery' ), $this->version, true );
+		wp_register_script( "{$this->namespace}-admin", WPBACKITUP__PLUGIN_URL . $admin_js_file, array( 'jquery' ), $asset_ver( $admin_js_file ), true );
 
         // Always localize script with nonces when registered
         $translation_array = array(
@@ -283,13 +322,13 @@ class WPBackitup_Admin {
             'restore' => __('Restore', 'wp-backitup'),
             'unexpected_err' => __('(JS997) Unexpected error', 'wp-backitup'),
             'unexpected_err2' => __('(JS998) Unexpected error', 'wp-backitup'),
+            'restore_dropout' => __( "Your site is being replaced. Refresh this page in a minute; if you're asked to log in, the result is shown after you do.", 'wp-backitup' ), // phpcs:ignore Generic.WhiteSpace.DisallowSpaceIndent.SpacesUsed, WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned -- legacy array style.
             'unexpected_err3' => __('(JS999) An unexpected error has occurred', 'wp-backitup'),
             'scheduled_saved' => __('Scheduled has been saved.', 'wp-backitup'),
             'scheduled_not_saved' => __('Scheduled was not saved.', 'wp-backitup'),
             'confirm_restore' => __('Are you sure you want to restore your site?', 'wp-backitup'),
             'sure' => __('Are you sure ?', 'wp-backitup'),
             'file_not_del' => __('This file cannot be delete!', 'wp-backitup'),
-            'view_log' => __('View Log', 'wp-backitup'),
             'new_backup' => __('New Backup!', 'wp-backitup'),
             'uploaded_backup' => __('Uploaded Backup', 'wp-backitup'),
 
@@ -318,6 +357,11 @@ class WPBackitup_Admin {
             'backup_nonce' => wp_create_nonce('wpbackitup-core-ajax-nonce'),
         );
 
+		// Settings page messages (037: F1 load failure, F7 invalid email, F6 backups to keep).
+		$translation_array['settings_load_error']              = __( 'Settings could not be loaded. Reload the page and try again.', 'wp-backitup' );
+		$translation_array['settings_invalid_email']           = __( 'Please enter a valid email address.', 'wp-backitup' );
+		$translation_array['settings_retained_number_invalid'] = __( 'Please enter a whole number of 1 or more.', 'wp-backitup' );
+
         wp_localize_script( "{$this->namespace}-admin", 'wpbackitup_local', $translation_array);
 
 	    wp_enqueue_style( "{$this->namespace}-admin" );
@@ -328,16 +372,24 @@ class WPBackitup_Admin {
 	    }
 
 	    //Only load the JS and CSS when plugin is active
-	    if( !empty($_REQUEST['page']) && substr($_REQUEST['page'], 0, 11) === 'wp-backitup') {
+	    $wpbackitup_page = isset( $_REQUEST['page'] ) ? sanitize_key( wp_unslash( $_REQUEST['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: the page parameter only decides which scripts, styles and footer text load; nothing changes.
+	    if ( ! empty( $wpbackitup_page ) && substr( $wpbackitup_page, 0, 11 ) === 'wp-backitup' ) {
 
-            // update body class
-            // Added inline function to support PHP 5.2
-            function add_admin_body_class( $classes ) {
-                $classes .= ' wpb-main';
-                return $classes;
-            }
+			// Update body class (global function, prefixed; guarded because it is declared inside a method).
+			if ( ! function_exists( 'wpbackitup_add_admin_body_class' ) ) {
+				/**
+				 * Add the plugin's class to the admin body on its own pages.
+				 *
+				 * @param string $classes Space-separated body classes.
+				 * @return string
+				 */
+				function wpbackitup_add_admin_body_class( $classes ) {
+					$classes .= ' wpb-main';
+					return $classes;
+				}
+			}
 
-            add_filter( 'admin_body_class', 'add_admin_body_class');
+			add_filter( 'admin_body_class', 'wpbackitup_add_admin_body_class' );
 
             //Admin fonts - FontAwesome removed, now using WordPress Dashicons
 
@@ -349,11 +401,11 @@ class WPBackitup_Admin {
 
             // Enqueue Style for Settings page
             // Todo:: Maybe Removes these file loadings from wpbackitup-safe
-            wp_enqueue_style( $this->namespace . '_vue_tab', WPBACKITUP__PLUGIN_URL . 'css/vue-tabs.min.css', array(), $this->version, false );
+			wp_enqueue_style( $this->namespace . '_vue_tab', WPBACKITUP__PLUGIN_URL . 'css/vue-tabs.min.css', array(), $asset_ver( 'css/vue-tabs.min.css' ), false );
 //          wp_enqueue_style( $this->namespace . '_sweetalert', WPBACKITUP__PLUGIN_URL . 'css/sweetalert.css', array(), $this->version, false);
-            wp_enqueue_style( $this->namespace . '_vue_keen_ui', WPBACKITUP__PLUGIN_URL . 'css/keen-ui.min.css', array(), $this->version, false);
-            wp_enqueue_style( $this->namespace . '_vue_pretty_checkbox_ui', WPBACKITUP__PLUGIN_URL . 'css/pretty-checkbox.min.css', array(), $this->version, false);
-            wp_enqueue_style( $this->namespace . '_vue_element_ui', WPBACKITUP__PLUGIN_URL . 'css/element-ui.min.css', array(), $this->version, false);
+			wp_enqueue_style( $this->namespace . '_vue_keen_ui', WPBACKITUP__PLUGIN_URL . 'css/keen-ui.min.css', array(), $asset_ver( 'css/keen-ui.min.css' ), false );
+			wp_enqueue_style( $this->namespace . '_vue_pretty_checkbox_ui', WPBACKITUP__PLUGIN_URL . 'css/pretty-checkbox.min.css', array(), $asset_ver( 'css/pretty-checkbox.min.css' ), false );
+			wp_enqueue_style( $this->namespace . '_vue_element_ui', WPBACKITUP__PLUGIN_URL . 'css/element-ui.min.css', array(), $asset_ver( 'css/element-ui.min.css' ), false );
 
 
             // Included all Jquery UI files.
@@ -367,23 +419,23 @@ class WPBackitup_Admin {
 
             // Loading new JS files for VueJS
             // Todo:: Maybe Removes these file loadings from wpbackitup-safe
-            wp_enqueue_script($this->namespace . '_vue', WPBACKITUP__PLUGIN_URL . 'js/vue.min.js', array(), $this->version, false);
-            wp_enqueue_script($this->namespace . '_vue_tabs', WPBACKITUP__PLUGIN_URL . 'js/vue-tabs.min.js', array(), $this->version, false);
-            wp_enqueue_script($this->namespace . '_jquery_sweetalert', WPBACKITUP__PLUGIN_URL . 'js/sweetalert.min.js', array('jquery'), $this->version, false);
-            wp_enqueue_script($this->namespace . '_vue_keen_ui', WPBACKITUP__PLUGIN_URL . 'js/keen-ui.min.js', array(), $this->version, false);
-            wp_enqueue_script($this->namespace . '_vue_pretty_checkbox_ui', WPBACKITUP__PLUGIN_URL . 'js/pretty-checkbox-vue.min.js', array(), $this->version, false);
-            wp_enqueue_script($this->namespace . '_vue_pretty_element_ui', WPBACKITUP__PLUGIN_URL . 'js/element-ui.min.js', array(), $this->version, false);
+			wp_enqueue_script( $this->namespace . '_vue', WPBACKITUP__PLUGIN_URL . 'js/vue.min.js', array(), $asset_ver( 'js/vue.min.js' ), false );
+			wp_enqueue_script( $this->namespace . '_vue_tabs', WPBACKITUP__PLUGIN_URL . 'js/vue-tabs.min.js', array(), $asset_ver( 'js/vue-tabs.min.js' ), false );
+			wp_enqueue_script( $this->namespace . '_jquery_sweetalert', WPBACKITUP__PLUGIN_URL . 'js/sweetalert.min.js', array( 'jquery' ), $asset_ver( 'js/sweetalert.min.js' ), false );
+			wp_enqueue_script( $this->namespace . '_vue_keen_ui', WPBACKITUP__PLUGIN_URL . 'js/keen-ui.min.js', array(), $asset_ver( 'js/keen-ui.min.js' ), false );
+			wp_enqueue_script( $this->namespace . '_vue_pretty_checkbox_ui', WPBACKITUP__PLUGIN_URL . 'js/pretty-checkbox-vue.min.js', array(), $asset_ver( 'js/pretty-checkbox-vue.min.js' ), false );
+			wp_enqueue_script( $this->namespace . '_vue_pretty_element_ui', WPBACKITUP__PLUGIN_URL . 'js/element-ui.min.js', array(), $asset_ver( 'js/element-ui.min.js' ), false );
             
             // Use unminified components JS when in debug mode
             $components_js_file = $use_minified ? 'js/wp-backitup-components.min.js' : 'js/wp-backitup-components.js';
-            wp_enqueue_script($this->namespace . '_vue_components', WPBACKITUP__PLUGIN_URL . $components_js_file, array(), $this->version, false);
+			wp_enqueue_script( $this->namespace . '_vue_components', WPBACKITUP__PLUGIN_URL . $components_js_file, array(), $asset_ver( $components_js_file ), false );
 
             // Loading tagit and core JS
             // Note: Main admin script now enqueued globally above
 
 
             //UPLOADS only
-            if ($_REQUEST['page']=='wp-backitup-restore') {
+            if ( 'wp-backitup-restore' === $wpbackitup_page ) {
                 wp_enqueue_media();
             }
 	    }
@@ -398,7 +450,8 @@ class WPBackitup_Admin {
      */
     public function admin_footer_build_info() {
         // Only show on WPBackItUp admin pages
-        if( empty($_REQUEST['page']) || substr($_REQUEST['page'], 0, 11) !== 'wp-backitup') {
+        $wpbackitup_page = isset( $_REQUEST['page'] ) ? sanitize_key( wp_unslash( $_REQUEST['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: the page parameter only decides which scripts, styles and footer text load; nothing changes.
+        if ( empty( $wpbackitup_page ) || substr( $wpbackitup_page, 0, 11 ) !== 'wp-backitup' ) {
             return;
         }
 
@@ -422,7 +475,8 @@ class WPBackitup_Admin {
         // Build the footer HTML
         $build_info = '<div style="margin-top: 20px; padding: 10px; background: #f9f9f9; border-top: 1px solid #ddd; color: #666; font-size: 12px; text-align: center;">';
         $build_info .= sprintf(
-            __('WPBackItUp Version %s (Build: %s | %s)', 'wp-backitup'),
+			/* translators: 1: WPBackItUp version, 2: build date and time, 3: build commit */
+			__( 'WPBackItUp Version %1$s (Build: %2$s | %3$s)', 'wp-backitup' ),
             esc_html($version),
             esc_html($timestamp),
             esc_html($commit)
@@ -442,7 +496,7 @@ class WPBackitup_Admin {
          */
         $build_info = apply_filters('wpbackitup_admin_footer_build_info', $build_info, $version, $timestamp, $commit);
 
-        echo $build_info;
+		echo wp_kses_post( $build_info );
     }
 
     /**
@@ -491,25 +545,17 @@ class WPBackitup_Admin {
     }
 
 
-    /**
-     * The admin section backup page rendering method
-     *
-     */
-    public  function admin_test_page()
-    {
-        if( !current_user_can( 'manage_options' ) ) {
-            wp_die( 'You do not have sufficient permissions to access this page' );
-        }
-
-        include WPBACKITUP__PLUGIN_PATH . "/views/test.php";
-    }
-
      /**
      * Route the user based off of environment conditions
      *
      * @uses WPBackitup::_admin_options_update()
      */
-    public  function route() {
+	public function route() {
+
+		// Every routed action is admin-only (V3).
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
 
 	    //check to see if this if wpbackitup was just activated
 	    if ( get_transient( '_wpbackitup_activation_redirect' ) ){
@@ -530,71 +576,23 @@ class WPBackitup_Admin {
 		    }
 	    }
 
-        $uri = $_SERVER['REQUEST_URI'];
-        $protocol = isset( $_SERVER['HTTPS'] ) ? 'https' : 'http';
-        $hostname = $_SERVER['HTTP_HOST'];
-        $url = "{$protocol}://{$hostname}{$uri}";
-        $is_post = (bool) ( strtoupper( $_SERVER['REQUEST_METHOD'] ) == "POST" );
+		// Routed actions are POST form submissions with a nonce.
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : '';
+		if ( 'POST' !== $method || ! isset( $_POST['_wpnonce'] ) || ! is_string( $_POST['_wpnonce'] ) ) {
+			return;
+		}
+		$nonce = sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) );
 
-        // Check if a nonce was passed in the request
-        if( isset( $_REQUEST['_wpnonce'] ) ) {
-            $nonce = $_REQUEST['_wpnonce'];
-
-	        $wpbdebug_logname='wpb_debug';
-            //WPBackItUp_Logger::log_info($wpbdebug_logname,__METHOD__,'NONCE:' .$nonce);
-
-            // Handle POST requests
-            if( $is_post ) {
-
-                if( wp_verify_nonce( $nonce, "{$this->namespace}-update-options" ) ) {
-	                WPBackItUp_Logger::log_info($wpbdebug_logname,__METHOD__,'Update Options Form Post');
-	                //error_log('update options');
-	                $this->_admin_register();
-                }
-
-                if( wp_verify_nonce( $nonce, "{$this->namespace}-register" ) ) {
-	                //error_log('register');
-	                WPBackItUp_Logger::log_info($wpbdebug_logname,__METHOD__,'Register Lite Form Post');
-                    $this->_admin_register();
-                }
-
-	            if( wp_verify_nonce( $nonce, "{$this->namespace}-register-ce" ) ) {
-		            //error_log('register-ce');
-		            WPBackItUp_Logger::log_info($wpbdebug_logname,__METHOD__,'Register Lite Form Post');
-		            $this->_admin_register();
-	            }
-
-                if( wp_verify_nonce( $nonce, "{$this->namespace}-update-schedule" ) ) {
-	                WPBackItUp_Logger::log_info($wpbdebug_logname,__METHOD__,'Update Schedule Form Post');
-
-	                $val = $_POST['days_selected'];
-	                $days_selected = $this->_sanitize($val);
-
-	                do_action('wpbackitup_save_schedule',$days_selected);
-
-					//This was conditional but now that it is handled in an action
-	                //just return true
-                    $jsonResponse = new stdClass();
-                    $jsonResponse->message = 'success';
-
-                    exit(json_encode($jsonResponse));
-
-                }
-
-	            if( wp_verify_nonce( $nonce, "{$this->namespace}-support-form" ) ) {
-		            WPBackItUp_Logger::log_info($wpbdebug_logname,__METHOD__,'Support Form Post');
-		            $this->_admin_send_support_request();
-	            }
-
-            }
-            // Handle GET requests
-            else {
-
-            }
-        } else {
-
-        }
-    }
+		if ( wp_verify_nonce( $nonce, "{$this->namespace}-update-options" )
+			|| wp_verify_nonce( $nonce, "{$this->namespace}-register" )
+			|| wp_verify_nonce( $nonce, "{$this->namespace}-register-ce" ) ) {
+			WPBackItUp_Logger::log_info( 'wpb_debug', __METHOD__, 'Register Form Post' );
+			$this->_admin_register();
+		} elseif ( wp_verify_nonce( $nonce, "{$this->namespace}-support-form" ) ) {
+			WPBackItUp_Logger::log_info( 'wpb_debug', __METHOD__, 'Support Form Post' );
+			$this->_admin_send_support_request();
+		}
+	}
 
     public function initialize(){
 
@@ -620,8 +618,6 @@ class WPBackitup_Admin {
         require_once( WPBACKITUP__PLUGIN_PATH . '/lib/includes/class-cleanup.php' );
 
 	    require_once( WPBACKITUP__PLUGIN_PATH . '/lib/includes/class-cron.php' );
-	    require_once( WPBACKITUP__PLUGIN_PATH . '/lib/includes/class-usage.php' );
-	    require_once( WPBACKITUP__PLUGIN_PATH . '/lib/includes/admin-actions.php' );
 
         // This class is used for showing a review nag
         require_once( WPBACKITUP__PLUGIN_PATH . '/lib/includes/class-admin-notice.php' );
@@ -634,13 +630,7 @@ class WPBackitup_Admin {
 	    //Admin Bar
 	    require_once( WPBACKITUP__PLUGIN_PATH . '/lib/includes/class-admin-bar.php' );
 
-		$languages_path = dirname(dirname(dirname( plugin_basename( __FILE__ )))) . '/languages/';
-
-	    load_plugin_textdomain(
-            'wp-backitup',
-		    false,
-		    $languages_path
-	    );
+		// No load_plugin_textdomain(): WordPress loads WordPress.org translations itself (since 4.6).
 
 	    //display any active notices
 	    $notices = new WPBackitup_Admin_Notices();
@@ -685,16 +675,16 @@ class WPBackitup_Admin {
     private function get_async_task_processor($task_type){
 
         switch ($task_type){
-            case Processors::CLEANUP:
+			case WPBackItUp_Processors::CLEANUP:
                 return $this->cleanup_processor;
                 break;
-            case Processors::FILE_CLEANUP:
+			case WPBackItUp_Processors::FILE_CLEANUP:
                 return $this->file_cleanup_processor;
                 break;
-            case Processors::DIRECTORY_CLEANUP:
+			case WPBackItUp_Processors::DIRECTORY_CLEANUP:
                 return $this->dir_cleanup_processor;
                 break;
-            case Processors::DB_CLEANUP:
+			case WPBackItUp_Processors::DB_CLEANUP:
                 return $this->db_cleanup_processor;
                 break;
             default:
@@ -713,7 +703,11 @@ class WPBackitup_Admin {
 		WPBackItUp_Logger::log_info($scheduled_jobs_logname,__METHOD__,'Begin');
 
 		// Check permissions
-		if (! self::is_authorized()) exit('Access denied.');
+		// Return, never exit: other plugins' cron events due in the same run must still run (IR-17).
+		if ( ! self::is_authorized() ) {
+			WPBackItUp_Logger::log_info( $scheduled_jobs_logname, __METHOD__, 'Access denied.' );
+			return;
+		}
 
 		//Include Scheduler Class
 		if( !class_exists( 'WPBackItUp_Scheduler' ) ) {
@@ -736,7 +730,7 @@ class WPBackitup_Admin {
         $restore_job = WPBackItUp_Job::is_job_queued_active(WPBackItUp_Job::RESTORE);
 		if (false!==$restore_job){
 			WPBackItUp_Logger::log_info($scheduled_jobs_logname,__METHOD__,'Restore Job Queued:'. $restore_job->getJobId());
-			exit;
+			return;
 		}
 
 
@@ -755,7 +749,8 @@ class WPBackitup_Admin {
 	        $job_id=$this->generate_job_id();
 			$job_name = self::create_backup_job_name($job_id);
 
-            $backup_tasks= apply_filters( 'wp-backitup_post_backup_tasks', WPBackItUp_Job::$BACKUP_TASKS );
+			$backup_tasks = apply_filters_deprecated( 'wp-backitup_post_backup_tasks', array( WPBackItUp_Job::$BACKUP_TASKS ), '2.2.0', 'wpbackitup_post_backup_tasks' );
+			$backup_tasks = apply_filters( 'wpbackitup_post_backup_tasks', $backup_tasks );
             $backup_job = WPBackItUp_Job::queue_job($job_name,$job_id, WPBackItUp_Job::BACKUP,WPBackItUp_Job::SCHEDULED, $backup_tasks);
 	        if (false===$backup_job){
 		        WPBackItUp_Logger::log_error($scheduled_jobs_logname,__METHOD__,'Scheduled backup could not be queued.');
@@ -774,7 +769,7 @@ class WPBackitup_Admin {
 		$backup_job = WPBackItUp_Job::is_job_queued_active(WPBackItUp_Job::BACKUP);
 		if (false!==$backup_job){
 			WPBackItUp_Logger::log_info($scheduled_jobs_logname,__METHOD__,'Backup Job Queued:'. $backup_job->getJobId());
-			exit;
+			return;
 		}
 
         //CLEANUP
@@ -791,7 +786,7 @@ class WPBackitup_Admin {
 		        if (false===$cleanup_tasks) {
 			        WPBackItUp_Logger::log_error( $scheduled_jobs_logname, __METHOD__, 'Cleanup tasks could not dispatched.' );
 		        }else {
-			        $processor = $this->get_async_task_processor(Processors::CLEANUP);
+					$processor = $this->get_async_task_processor( WPBackItUp_Processors::CLEANUP );
 			        if( !is_null($processor) ){
 				        foreach ( $cleanup_tasks as $task ) {
 				        	//add tasks queue
@@ -828,7 +823,7 @@ class WPBackitup_Admin {
         }
 
         WPBackItUp_Logger::log_info($scheduled_jobs_logname,__METHOD__,'End check scheduled jobs.');
-		exit(0); //success nothing to schedule
+		// Nothing more to schedule.
 	}
 
 
@@ -838,9 +833,9 @@ class WPBackitup_Admin {
 	 *
 	 */
 	private  function generate_job_id(): string {
-		$job_id_rnd = mt_rand(1000, 9999);
+		$job_id_rnd = wp_rand( 1000, 9999 );
 		if (PHP_INT_SIZE === 4) { // 32-bit
-			$job_id_rnd = mt_rand(10, 99);
+			$job_id_rnd = wp_rand( 10, 99 );
 		}
 		return current_time('timestamp') . $job_id_rnd;
 	}
@@ -872,7 +867,8 @@ class WPBackitup_Admin {
 
             $job_name = self::create_backup_job_name($job_id);
 
-            $backup_tasks= apply_filters( 'wp-backitup_post_backup_tasks', WPBackItUp_Job::$BACKUP_TASKS );
+			$backup_tasks = apply_filters_deprecated( 'wp-backitup_post_backup_tasks', array( WPBackItUp_Job::$BACKUP_TASKS ), '2.2.0', 'wpbackitup_post_backup_tasks' );
+			$backup_tasks = apply_filters( 'wpbackitup_post_backup_tasks', $backup_tasks );
 			if (WPBackItUp_Job::queue_job($job_name,$job_id, WPBackItUp_Job::BACKUP,WPBackItUp_Job::MANUAL, $backup_tasks)){
                 $rtnData->job_id = $job_id;
                 $rtnData->message = __('Backup Queued', 'wp-backitup');
@@ -933,20 +929,26 @@ class WPBackitup_Admin {
 		    include_once 'class-backup.php';
 	    }
 
-        $validation_error=false;
-        //Get posted values
-        $backup_file_name = $_POST['selected_file'];//Get the backup file name
-        if( empty($backup_file_name)) {
-            $rtnData->message = __('No backup file selected.', 'wp-backitup');
-            $validation_error=true;
-        }
+		$validation_error = false;
+		$backup_file_name = '';
+		$raw_selected     = isset( $_POST['selected_file'] ) ? wp_unslash( $_POST['selected_file'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- validated below by is_valid_restore_backup_name()
+		if ( ! is_string( $raw_selected ) || '' === $raw_selected ) {
+			$rtnData->message = __( 'No backup file selected.', 'wp-backitup' );
+			$validation_error = true;
+		} elseif ( ! self::is_valid_restore_backup_name( $raw_selected ) ) {
+			WPBackItUp_Logger::log_error( $events_logname, __METHOD__, 'Invalid restore selection: ' . sanitize_file_name( $raw_selected ) );
+			$rtnData->message = __( 'No backup file selected.', 'wp-backitup' );
+			$validation_error = true;
+		} else {
+			$backup_file_name = $raw_selected;
+		}
 
-        //Get user ID - GET ThIS FROM POST ID
-        $user_id = $_POST['user_id'];
-        if( empty($user_id)) {
-            $rtnData->message = __('No user id found.', 'wp-backitup');
-            $validation_error=true;
-        }
+		// Get user ID: must be an existing user.
+		$user_id = isset( $_POST['user_id'] ) ? absint( wp_unslash( $_POST['user_id'] ) ) : 0;
+		if ( 0 === $user_id || false === get_userdata( $user_id ) ) {
+			$rtnData->message = __( 'No user id found.', 'wp-backitup' );
+			$validation_error = true;
+		}
 
         //If no job queued already then queue one
         if (! $validation_error) {
@@ -955,6 +957,7 @@ class WPBackitup_Admin {
 	        if (WPBackItUp_Job::is_any_job_queued_active()) {
 		        WPBackItUp_Job::cancel_all_jobs( WPBackItUp_Job::BACKUP );
 		        WPBackItUp_Job::cancel_all_jobs( WPBackItUp_Job::RESTORE );
+				WPBackItUp_Job::clear_ended_restore_stashes(); // Cancelled restores keep no user stash (N14).
                 WPBackItUp_Job::cancel_all_jobs( WPBackItUp_Job::CLEANUP );
 	        }
 
@@ -1019,7 +1022,7 @@ class WPBackitup_Admin {
 		if (! self::is_authorized()) exit('Access denied.');
 		
 		// Verify nonce for CSRF protection
-		if ( ! isset( $_POST['security'] ) || ! wp_verify_nonce( $_POST['security'], 'wpbackitup-core-ajax-nonce' ) ) {
+		if ( ! isset( $_POST['security'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['security'] ) ), 'wpbackitup-core-ajax-nonce' ) ) {
 			wp_die( 'Security check failed' );
 		}
 
@@ -1032,13 +1035,13 @@ class WPBackitup_Admin {
         $response = new stdClass();
         $response->success=false; //default to error
 
-        $job_id = $_POST['job_id'];
-        if( empty($job_id)) {
-            $response->message = __('No job id posted', 'wp-backitup');
-        } else {
+		$job_id = isset( $_POST['job_id'] ) && is_string( $_POST['job_id'] ) ? sanitize_text_field( wp_unslash( $_POST['job_id'] ) ) : '';
+		if ( ! self::is_valid_job_id( $job_id ) ) {
+			$response->message = __( 'No job id posted', 'wp-backitup' );
+		} else {
             $job = WPBackItUp_Job::get_job_by_id($job_id);
             if (false!==$job) {
-                WPBackItUp_Logger::log_info($events_logname,$process_id, sprintf('(%s) Job found:',var_export($job,true)));
+				WPBackItUp_Logger::log_info( $events_logname, $process_id, 'Job found: ' . WPBackItUp_DataAccess::job_log_summary( $job ) ); // Never the job meta (089).
                 $job->setStatus(WPBackItUp_Job::CANCELLED);
 
                 $response->success=true;
@@ -1059,26 +1062,31 @@ class WPBackitup_Admin {
      * - This function will run tasks but not returna  response
      *
      */
-    public  function ajax_run_task() {
-        @session_write_close();
+	public function ajax_run_task() {
+		@session_write_close(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as before.
 
-        // Check permissions
-        if (! self::is_authorized()) exit('Access denied.');
-        
-        // Verify nonce for CSRF protection
-        check_ajax_referer( 'wpbackitup-core-ajax-nonce', 'security' );
+		// Server-to-server loopback from the task processor: authorized by the job's
+		// secret token (N1), not by a user capability or nonce.
+		$job_id = isset( $_POST['job_id'] ) && is_string( $_POST['job_id'] ) ? sanitize_text_field( wp_unslash( $_POST['job_id'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- token checked below.
+		$token  = isset( $_POST['token'] ) && is_string( $_POST['token'] ) ? sanitize_text_field( wp_unslash( $_POST['token'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- token checked below.
+		if ( 1 !== preg_match( '/^\d{10,14}$/D', $job_id ) || '' === $token ) {
+			wp_die( '-1', '', array( 'response' => 403 ) );
+		}
 
-	    $events_logname='debug_events';
-	    WPBackItUp_Logger::log_info($events_logname,__METHOD__, 'Ajax Run task Fired.');
+		$job = WPBackItUp_Job::get_job_by_id( $job_id );
+		if ( false === $job
+			|| ! in_array( $job->getJobStatus(), array( WPBackItUp_Job::QUEUED, WPBackItUp_Job::ACTIVE ), true ) ) {
+			wp_die( '-1', '', array( 'response' => 403 ) );
+		}
+		$expected = $job->getJobMetaValue( 'run_task_token', '' );
+		if ( ! is_string( $expected ) || '' === $expected || ! hash_equals( $expected, $token ) ) {
+			wp_die( '-1', '', array( 'response' => 403 ) );
+		}
 
-
-	    $job_id = $_REQUEST['job_id'];
-        if (!empty ($job_id)){
-            $this->run_tasks($job_id);
-        }else{
-            exit('Access denied.');
-        }
-    }
+		WPBackItUp_Logger::log_info( 'debug_events', __METHOD__, 'Ajax Run task Fired: ' . $job_id );
+		$this->run_tasks( $job_id );
+		wp_die( '', '', array( 'response' => 200 ) );
+	}
 
     /**
      * Fetch backup status and return to UI
@@ -1092,13 +1100,20 @@ class WPBackitup_Admin {
         // Check permissions
         if (! self::is_authorized()) exit('Access denied.');
 
+		// Verify nonce for CSRF protection: this request can advance a queued job (N4).
+		check_ajax_referer( 'wpbackitup-core-ajax-nonce', 'security' );
+
         $events_logname='debug_events';
         WPBackItUp_Logger::log_info($events_logname,__METHOD__, 'User Permissions: ' .current_user_can( 'manage_options' ));
 
         //Check permissions
         if ( current_user_can( 'manage_options' ) ) {
 
-            $job_id = $_POST['job_id'];
+			$job_id = isset( $_POST['job_id'] ) ? sanitize_text_field( wp_unslash( $_POST['job_id'] ) ) : '';
+			if ( 1 !== preg_match( '/^\d{10,14}$/D', $job_id ) ) {
+				WPBackItUp_Logger::log_error( $events_logname, __METHOD__, 'Invalid job_id: ' . substr( $job_id, 0, 50 ) );
+				$job_id = '';
+			}
             if (!empty ($job_id)){
                 //Could fetch status from DB at this point
                 //return status
@@ -1107,7 +1122,7 @@ class WPBackitup_Admin {
                 //error_log($log );
                 if(file_exists($log) ) {
                     //Probably should use the database instead now.
-                    readfile($log);
+                    readfile($log); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- outputs the plugin's own status file to an authorized, nonce-checked AJAX request.
                 }
 
 	            $this->run_tasks($job_id); //backup task runner for wp-remote get issue
@@ -1135,13 +1150,17 @@ class WPBackitup_Admin {
         //Check permissions
         if ( current_user_can( 'manage_options' ) ) {
 
-            $job_id = $_POST['job_id'];
+			$job_id = isset( $_POST['job_id'] ) ? sanitize_text_field( wp_unslash( $_POST['job_id'] ) ) : '';
+			if ( 1 !== preg_match( '/^\d{10,14}$/D', $job_id ) ) {
+				WPBackItUp_Logger::log_error( $events_logname, __METHOD__, 'Invalid job_id: ' . substr( $job_id, 0, 50 ) );
+				$job_id = '';
+			}
             if (!empty ($job_id)) {
 	            $log_file_name='restore_status_' .$job_id. '.log';
                 $log = WPBACKITUP__PLUGIN_PATH . 'logs/'.$log_file_name;
                 if ( file_exists( $log ) ) {
                     //Probably should use the database instead now.
-                    readfile( $log );
+                    readfile( $log ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- outputs the plugin's own status file to an authorized, nonce-checked AJAX request.
                 }
 
 	            $this->run_tasks($job_id); //restore task runner for wp-remote get issue
@@ -1153,6 +1172,41 @@ class WPBackitup_Admin {
     /*
     * Get single backup zip file list using job id
     */
+	/**
+	 * A posted text field, unslashed and sanitized; '' when absent or not a string (Q-6).
+	 * Callers have checked the capability and nonce.
+	 *
+	 * @param string $name Field name.
+	 * @return string
+	 */
+	private static function posted_text( $name ) {
+		return isset( $_POST[ $name ] ) && is_string( $_POST[ $name ] ) ? sanitize_text_field( wp_unslash( $_POST[ $name ] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- callers verify the nonce.
+	}
+
+	/**
+	 * A job ID as the plugin creates them: 10 to 14 digits (S-3).
+	 *
+	 * @param mixed $job_id Value to check.
+	 * @return bool
+	 */
+	public static function is_valid_job_id( $job_id ) {
+		return is_string( $job_id ) && 1 === preg_match( '/^\d{10,14}$/D', $job_id );
+	}
+
+	/**
+	 * The job named by $_POST['job_id'], or false if the ID is malformed or unknown (S-3).
+	 * Callers have checked the capability and nonce.
+	 *
+	 * @return WPBackItUp_Job|false
+	 */
+	private static function posted_job( $field = 'job_id' ) {
+		$job_id = isset( $_POST[ $field ] ) && is_string( $_POST[ $field ] ) ? sanitize_text_field( wp_unslash( $_POST[ $field ] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- callers verify the nonce.
+		if ( ! self::is_valid_job_id( $job_id ) ) {
+			return false;
+		}
+		return WPBackItUp_Job::get_job_by_id( $job_id );
+	}
+
     public function ajax_get_backup_zip_filelist(){
         // Check permissions
         if (! self::is_authorized()) exit('Access denied.');
@@ -1164,10 +1218,9 @@ class WPBackitup_Admin {
             include_once 'class-filesystem.php';
         }
 
-        $job_id = $_POST['job_id'];
-        if (! empty ($job_id)){
-            $current_job = WPBackItUp_Job::get_job_by_id($job_id);
-            $zip_files =  $current_job->getJobMetaValue('backup_zip_files');
+		$current_job = self::posted_job();
+		if ( false !== $current_job ) {
+			$zip_files   = (array) $current_job->getJobMetaValue( 'backup_zip_files', array() );
             $backup_list = array();
             foreach ($zip_files as $key => $value) {
                 array_push($backup_list,
@@ -1195,8 +1248,11 @@ class WPBackitup_Admin {
         // Verify nonce for CSRF protection
         check_ajax_referer( 'wpbackitup-core-ajax-nonce', 'security' );
         
-        $job = WPBackItUp_Job::get_job_by_id($_POST['job_id']);
-        $note = $job->getJobMetaValue('note');
+		$job = self::posted_job();
+		if ( false === $job ) {
+			wp_send_json_error( 'Invalid Job Id' );
+		}
+		$note = $job->getJobMetaValue( 'note' );
         if ($note){
             wp_send_json_success($note);
         } else {
@@ -1214,17 +1270,24 @@ class WPBackitup_Admin {
         // Verify nonce for CSRF protection
         check_ajax_referer( 'wpbackitup-core-ajax-nonce', 'security' );
         
-        $job = WPBackItUp_Job::get_job_by_id($_POST['job_id']);
-        $meta = $job->setJobMetaValue('note', $_POST['note']);
+		$job = self::posted_job();
+		if ( false === $job ) {
+			wp_send_json_error( 'Invalid Job Id' );
+		}
+		$note = isset( $_POST['note'] ) && is_string( $_POST['note'] ) ? sanitize_textarea_field( wp_unslash( $_POST['note'] ) ) : '';
+		$meta = $job->setJobMetaValue( 'note', $note );
 
         if( !class_exists( 'WPBackItUp_FileSystem' ) ) {
             include_once 'class-filesystem.php';
         }
-        $zipfiles = $job->getJobMetaValue('backup_zip_files');
+		$zipfiles = $job->getJobMetaValue( 'backup_zip_files' );
+		if ( ! is_array( $zipfiles ) || empty( $zipfiles ) ) {
+			wp_send_json_error( 'Invalid Zip File' );
+		}
         $zip = new ZipArchive;
         $res = $zip->open(key($zipfiles));
         if ($res === TRUE) {
-            $zip->setArchiveComment($_POST['note']);
+			$zip->setArchiveComment( $note );
             $zip->close();
         } else {
             wp_send_json_error('Invalid Zip File');
@@ -1260,10 +1323,12 @@ class WPBackitup_Admin {
 
     public function plupload_action() {
         // Check permissions
-        if (! self::is_authorized()) exit('Access denied.');
-        
-        // Verify nonce for CSRF protection
-        check_ajax_referer( 'wpbackitup-core-ajax-nonce', 'security' );
+		if ( ! self::is_authorized() ) {
+			exit( 'Access denied.' );
+		}
+
+		// Verify the nonce Premium's uploader sends (wp-backitup-upload, in _wpnonce).
+		check_ajax_referer( WPBACKITUP__NAMESPACE . '-upload', '_wpnonce' );
 
         include_once( WPBACKITUP__PLUGIN_PATH.'/lib/includes/class-filesystem.php' );
         include_once( WPBACKITUP__PLUGIN_PATH.'/lib/includes/handler_upload.php' );
@@ -1271,7 +1336,7 @@ class WPBackitup_Admin {
 
     public function upload_dir($uploads) {
         $upload_path = WPBACKITUP__UPLOAD_PATH;
-        if (is_writable($upload_path)) $uploads['path'] = $upload_path;
+        if ( wp_is_writable( $upload_path ) ) { $uploads['path'] = $upload_path; }
         return $uploads;
     }
 
@@ -1289,13 +1354,22 @@ class WPBackitup_Admin {
 	    // Check permissions
 	    if (! self::is_authorized()) exit('Access denied.');
 
-	    $job_id = $_POST['job_id'];
-		$log_file_name = 'backup_response_' .$job_id. '.log';
-        $log = WPBACKITUP__PLUGIN_PATH .'logs/'. $log_file_name;
+		// Verify nonce for CSRF protection (N4).
+		check_ajax_referer( 'wpbackitup-core-ajax-nonce', 'security' );
+
+		$job_id = isset( $_POST['job_id'] ) ? sanitize_text_field( wp_unslash( $_POST['job_id'] ) ) : '';
+		if ( 1 !== preg_match( '/^\d{10,14}$/D', $job_id ) ) {
+			$rtn_data          = new stdClass();
+			$rtn_data->message = __( 'No response log found.', 'wp-backitup' );
+			echo wp_json_encode( $rtn_data );
+			exit;
+		}
+		$log_file_name = 'backup_response_' . $job_id . '.log';
+		$log           = WPBACKITUP__PLUGIN_PATH . 'logs/' . $log_file_name;
 		//error_log('backupresponse' .$log);
 
         if(file_exists($log) ) {
-            readfile($log);
+            readfile($log); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- outputs the plugin's own status file to an authorized, nonce-checked AJAX request.
         }else{
             $rtnData = new stdClass();
             $rtnData->message = __('No response log found.', 'wp-backitup');
@@ -1314,79 +1388,42 @@ class WPBackitup_Admin {
 
 	    $delete_logname='debug_delete';
 
-        //$backup_folder_name = str_replace('deleteRow', '', $_POST['filed']);
-        $job_id = isset($_POST['post_id']) ? intval($_POST['post_id']) : 0;
-
-        $job = WPBackItUp_Job::get_job_by_id($job_id);
-        if (false!==$job){
-
-        	//Cleanup will remove folders of orphaned even if folder not prefixed.
-	        $job->setStatus(WPBackItUp_Job::DELETED);
-	        $backup_folder_name = $job->getBackupFolderPath();
-	        if (false!=$backup_folder_name){
-		        $backup_folder_name = basename($backup_folder_name);
-	        }
-
-            $backup_folder_path =  WPBACKITUP__BACKUP_PATH .'/' . $backup_folder_name;
-            $DLT_backup_folder_path = WPBACKITUP__BACKUP_PATH .'/DLT_' . $backup_folder_name .'_' . current_time( 'timestamp' );
-
-            WPBackItUp_Logger::log_info($delete_logname,__METHOD__, 'From:'.$backup_folder_path );
-            WPBackItUp_Logger::log_info($delete_logname,__METHOD__, 'To:'.$DLT_backup_folder_path );
-
-            //Mark the folder deleted so cleanup will handle
-            if (file_exists ($backup_folder_path)) {
-
-                if( !class_exists( 'WPBackItUp_FileSystem' ) ) {
-                    include_once 'class-filesystem.php';
-                }
-
-                $file_system = new WPBackItUp_FileSystem($delete_logname);
-                if (! $file_system->rename_file($backup_folder_path,$DLT_backup_folder_path)){
-                    WPBackItUp_Logger::log_error($delete_logname,__METHOD__, 'Folder was not renamed');
-                    exit('Backup NOT deleted');
-                }
-            }else{
-                WPBackItUp_Logger::log_error($delete_logname,__METHOD__, 'Folder not found:'. $backup_folder_path);
-            }
-        } else{
-            WPBackItUp_Logger::log_error($delete_logname,__METHOD__, 'Job not found:'. $job_id);
-        }
-
-        exit('deleted successfully');
-    }
-
-	public  function ajax_safe_upload()
-	{
-		// Check permissions
-		if (! self::is_authorized()) exit('Access denied.');
-		
-		// Verify nonce for CSRF protection
-		check_ajax_referer( 'wpbackitup-core-ajax-nonce', 'security' );
-
-		$delete_logname='debug_upload';
-
-		$job_id = isset($_POST['post_id']) ? intval($_POST['post_id']) : 0;
-		$job = WPBackItUp_Job::get_job_by_id($job_id);
-		if (false!==$job){
-
-			do_action( 'wpbackitup-premium_queue_job_sync', $job_id );
-			//job meta will be set in sync task
-
-			exit('success');
-
-		} else{
-			WPBackItUp_Logger::log_error($delete_logname,__METHOD__, 'Job not found:'. $job_id);
-			$job->setCloudStatus(WPBackItUp_Job::CLOUD_ERROR);
-
-			exit('error: Job not found.');
+		// A validated job ID (no intval overflow), and only backup jobs can be deleted here (IR-08).
+		$job = self::posted_job( 'post_id' );
+		if ( false === $job || WPBackItUp_Job::BACKUP !== $job->getJobType() ) {
+			WPBackItUp_Logger::log_error( $delete_logname, __METHOD__, 'Backup job not found.' );
+			exit( 'Backup NOT deleted' );
 		}
+
+		// Resolve the folder before changing the status (IR2-03). A job with no archive list (a
+		// failed backup) has no folder: it is marked deleted and nothing is renamed. The backup
+		// root itself is never renamed.
+		$root        = realpath( WPBACKITUP__BACKUP_PATH );
+		$folder      = $job->getBackupFolderPath();
+		$folder_name = is_string( $folder ) && '' !== $folder ? basename( untrailingslashit( $folder ) ) : '';
+		$folder_path = WPBACKITUP__BACKUP_PATH . '/' . $folder_name;
+		$real        = '' !== $folder_name ? realpath( $folder_path ) : false;
+		if ( false !== $real && false !== $root && is_dir( $real ) && dirname( $real ) === $root ) {
+			$dlt_path = WPBACKITUP__BACKUP_PATH . '/DLT_' . $folder_name . '_' . current_time( 'timestamp' ); // phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested -- the DLT_ name keeps its existing local-time suffix.
+			WPBackItUp_Logger::log_info( $delete_logname, __METHOD__, 'From:' . $folder_path );
+			WPBackItUp_Logger::log_info( $delete_logname, __METHOD__, 'To:' . $dlt_path );
+
+			if ( ! class_exists( 'WPBackItUp_FileSystem' ) ) {
+				include_once 'class-filesystem.php';
+			}
+			// Mark the folder deleted so cleanup will handle it.
+			$file_system = new WPBackItUp_FileSystem( $delete_logname );
+			if ( ! $file_system->rename_file( $real, $dlt_path ) ) {
+				WPBackItUp_Logger::log_error( $delete_logname, __METHOD__, 'Folder was not renamed; job left as it was' );
+				exit( 'Backup NOT deleted' );
+			}
+		} else {
+			WPBackItUp_Logger::log_info( $delete_logname, __METHOD__, 'No backup folder for this job (no archives); the job is marked deleted' );
+		}
+
+		$job->setStatus( WPBackItUp_Job::DELETED );
+		exit( 'deleted successfully' );
 	}
-
-    function admin_viewlog(){
-	    if (! self::is_authorized()) exit('Access denied.');
-
-        include_once( WPBACKITUP__PLUGIN_PATH.'/lib/includes/handler_viewlog.php' );
-    }
 
 	function admin_download_backup(){
 		if (! self::is_authorized()) exit('Access denied.');
@@ -1451,8 +1488,8 @@ class WPBackitup_Admin {
         // Check permissions
         if (! self::is_authorized()) exit('Access denied.');
 
-    	$ut = new WPBackItUp_Usage();
-    	$tracking_allowed = $ut->is_tracking_allowed();
+		// Verify nonce for CSRF protection (S-8).
+		check_ajax_referer( 'wpbackitup-core-ajax-nonce', 'security' );
 
         $settings = array(
             'logging' => $this->get_option('logging'),
@@ -1481,7 +1518,6 @@ class WPBackitup_Admin {
             'single_file_backupset'=> $this->get_option('single_file_backupset'),
             'single_file_db'=> $this->get_option('single_file_db'),
             'remove_supporting_zip_files'=> $this->get_option('remove_supporting_zip_files'),
-            'allow_usage_tracking'=> $tracking_allowed,
             'event_logging_enabled'=> $this->get_option('event_logging_enabled', '1'),
             'event_stats'=> $this->get_option('event_logging_enabled', '1') === '1'
                 ? WPBackItUp_Event_Database::get_event_stats()
@@ -1500,21 +1536,31 @@ class WPBackitup_Admin {
         
         check_ajax_referer( 'wpbackitup-core-ajax-nonce', 'security' );
 
-        $debug_logname='wpb_debug';
-        WPBackItUp_Logger::log_info($debug_logname,__METHOD__, 'Posted Fields');
-        WPBackItUp_Logger::log($debug_logname, $_POST['data']);
+		$debug_logname = 'wpb_debug';
 
-        $data = array();
-        $errors = array();
-        /**
-         * Loop through each POSTed value and sanitize it to protect against malicious code. Please
-         * note that rich text (or full HTML fields) should not be processed by this function and
-         * dealt with directly.
-         */
-        foreach( $_POST['data'] as $key => $val ) {
-            $posted_value = $this->_sanitize($val);
-            $data[$key] =$posted_value;
-        }
+		if ( ! isset( $_POST['data'] ) || ! is_array( $_POST['data'] ) ) {
+			wp_send_json_error( array( 'data' => __( 'No settings were sent.', 'wp-backitup' ) ) );
+		}
+
+		$data     = array();
+		$errors   = array();
+		$rejected = array();
+		/**
+		 * Keep only the Settings page's own fields (S-2), and sanitize each value. Rich text
+		 * (or full HTML fields) should not be processed by this function and dealt with directly.
+		 */
+		foreach ( $_POST['data'] as $key => $val ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- keys allowlisted; each value sanitized by _sanitize() below (unchanged, so saved values are unchanged).
+			if ( ! in_array( $key, self::SETTINGS_KEYS, true ) ) {
+				$rejected[] = sanitize_key( $key );
+				continue;
+			}
+			$data[ $key ] = $this->_sanitize( $val );
+		}
+		// Field names only: a rejected field's value is never logged.
+		WPBackItUp_Logger::log_info( $debug_logname, __METHOD__, 'Posted fields: ' . implode( ',', array_keys( $data ) ) );
+		if ( $rejected ) {
+			WPBackItUp_Logger::log_warning( $debug_logname, __METHOD__, 'Ignored fields (not settings): ' . implode( ',', $rejected ) );
+		}
 
         //** VALIDATE notification_email **//
         if(!empty($data['notification_email'])){
@@ -1526,24 +1572,20 @@ class WPBackitup_Admin {
 
             if(!$is_all_email_valid){
                 $data['notification_email'] = $this->defaults['notification_email'];
-                $errors['notification_email'] = __('Please enter valid email', $this->namespace);
+				$errors['notification_email'] = __( 'Please enter valid email', 'wp-backitup' );
                 wp_send_json_error($errors);
             }
         }
 
 
-        //** VALIDATE backup_retained_number **//
-        if(!empty($data['backup_retained_number']) && !is_numeric($data['backup_retained_number'])) {
-            $data['backup_retained_number'] = $this->defaults['backup_retained_number'];
-            $errors['backup_retained_number'] = __('Please enter a number', $this->namespace);
-            wp_send_json_error($errors);
-        } else{ //Empty OR not NUMERIC
-            if ( empty($data['backup_retained_number']) ){
-                $data['backup_retained_number'] = $this->defaults['backup_retained_number'];
-                $errors['backup_retained_number'] = __('Please enter a number', $this->namespace);
-                wp_send_json_error($errors);
-            }
-        }
+		// VALIDATE backup_retained_number: a whole number of 1 or more (F6, 037). The retention purge
+		// keeps this many backups, so 0, negatives and fractions are refused.
+		$retained = isset( $data['backup_retained_number'] ) ? trim( (string) $data['backup_retained_number'] ) : '';
+		if ( ! self::is_valid_retained_number( $retained ) ) {
+			$errors['backup_retained_number'] = __( 'Please enter a whole number of 1 or more.', 'wp-backitup' );
+			wp_send_json_error( $errors );
+		}
+		$data['backup_retained_number'] = (string) (int) $retained;
 
 
         //** VALIDATE backup_plugins_filter **//
@@ -1575,7 +1617,7 @@ class WPBackitup_Admin {
         if(empty($data['backup_dbtables_batch_size']) || !is_numeric($data['backup_dbtables_batch_size']))
         {
             $data['backup_dbtables_batch_size'] = $this->defaults['backup_dbtables_batch_size'];
-            $errors['backup_dbtables_batch_size'] = __('Please enter a number', $this->namespace);
+			$errors['backup_dbtables_batch_size'] = __( 'Please enter a number', 'wp-backitup' );
             wp_send_json_error($errors);
         }
 
@@ -1583,7 +1625,7 @@ class WPBackitup_Admin {
         if(empty($data['backup_sql_merge_batch_size']) || !is_numeric($data['backup_sql_merge_batch_size']))
         {
             $data['backup_sql_merge_batch_size'] = $this->defaults['backup_sql_merge_batch_size'];
-            $errors['backup_sql_merge_batch_size'] = __('Please enter a number', $this->namespace);
+			$errors['backup_sql_merge_batch_size'] = __( 'Please enter a number', 'wp-backitup' );
             wp_send_json_error($errors);
         }
 
@@ -1591,7 +1633,7 @@ class WPBackitup_Admin {
         if(empty($data['backup_sql_batch_size']) || !is_numeric($data['backup_sql_batch_size']))
         {
             $data['backup_sql_batch_size'] = $this->defaults['backup_sql_batch_size'];
-            $errors['backup_sql_batch_size'] = __('Please enter a number', $this->namespace);
+			$errors['backup_sql_batch_size'] = __( 'Please enter a number', 'wp-backitup' );
             wp_send_json_error($errors);
         }
 
@@ -1599,7 +1641,7 @@ class WPBackitup_Admin {
         if(empty($data['backup_plugins_batch_size']) || !is_numeric($data['backup_plugins_batch_size']))
         {
             $data['backup_plugins_batch_size'] = $this->defaults['backup_plugins_batch_size'];
-            $errors['backup_plugins_batch_size'] = __('Please enter a number', $this->namespace);
+			$errors['backup_plugins_batch_size'] = __( 'Please enter a number', 'wp-backitup' );
             wp_send_json_error($errors);
         }
 
@@ -1607,7 +1649,7 @@ class WPBackitup_Admin {
         if(empty($data['backup_themes_batch_size']) || !is_numeric($data['backup_themes_batch_size']))
         {
             $data['backup_themes_batch_size'] = $this->defaults['backup_themes_batch_size'];
-            $errors['backup_themes_batch_size'] = __('Please enter a number', $this->namespace);
+			$errors['backup_themes_batch_size'] = __( 'Please enter a number', 'wp-backitup' );
             wp_send_json_error($errors);
         }
 
@@ -1615,7 +1657,7 @@ class WPBackitup_Admin {
         if(empty($data['backup_uploads_batch_size']) || !is_numeric($data['backup_uploads_batch_size']))
         {
             $data['backup_uploads_batch_size'] = $this->defaults['backup_uploads_batch_size'];
-            $errors['backup_uploads_batch_size'] = __('Please enter a number', $this->namespace);
+			$errors['backup_uploads_batch_size'] = __( 'Please enter a number', 'wp-backitup' );
             wp_send_json_error($errors);
         }
 
@@ -1623,7 +1665,7 @@ class WPBackitup_Admin {
         if(empty($data['backup_others_batch_size']) || !is_numeric($data['backup_others_batch_size']))
         {
             $data['backup_others_batch_size'] = $this->defaults['backup_others_batch_size'];
-            $errors['backup_others_batch_size'] = __('Please enter a number', $this->namespace);
+			$errors['backup_others_batch_size'] = __( 'Please enter a number', 'wp-backitup' );
             wp_send_json_error($errors);
         }
 
@@ -1672,15 +1714,11 @@ class WPBackitup_Admin {
 	    //** Event Logging ON/OFF (v2.1.0) **//
 	    $data['event_logging_enabled'] = $data['event_logging_enabled'] === 'true' ? 1: 0;
 
-	    //** Usage Tracking ON/OFF **//
-	    $ut = new WPBackItUp_Usage();
-	    $ut->set_tracking_allowed($data['allow_usage_tracking'] === 'true' ? true: false);
-	    unset($data['allow_usage_tracking']);//pop off array
-
         // Update the options value with the data submitted
         foreach( $data as $key => $val ) {
             $this->set_option($key, $val);
-            WPBackItUp_Logger::log_info($debug_logname,__METHOD__, 'Updated Option: ' .$key .':' .$val);
+			// The name only for keys on the redact list (contact emails, IR-04 9.5).
+			WPBackItUp_Logger::log_info( $debug_logname, __METHOD__, 'Updated Option: ' . $key . ( WPBackItUp_Logger::is_redacted_key( $key ) ? '' : ':' . $val ) );
         }
 
         wp_send_json_success();
@@ -1695,55 +1733,59 @@ class WPBackitup_Admin {
         global $wpdb;
 		// Verify submission for processing using wp_nonce
 
-		$url= str_replace('&s=1','',$_REQUEST['_wp_http_referer']);
+		// IR-14: read the referer, nonce, email and ticket ID once, unslashed and sanitized.
+		$referer           = isset( $_REQUEST['_wp_http_referer'] ) && is_string( $_REQUEST['_wp_http_referer'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['_wp_http_referer'] ) ) : '';
+		$url               = str_replace( '&s=1', '', '' !== $referer ? $referer : admin_url( 'admin.php?page=wp-backitup-support' ) );
+		$nonce             = isset( $_REQUEST['_wpnonce'] ) && is_string( $_REQUEST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['_wpnonce'] ) ) : '';
+		$support_email     = isset( $_POST['support_email'] ) && is_string( $_POST['support_email'] ) ? sanitize_text_field( wp_unslash( $_POST['support_email'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified below before use.
+		$support_ticket_id = isset( $_POST['support_ticket_id'] ) && is_string( $_POST['support_ticket_id'] ) ? sanitize_text_field( wp_unslash( $_POST['support_ticket_id'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified below before use.
 		$support_logname='debug_support';
 		WPBackItUp_Logger::log_sysinfo($support_logname);
 		WPBackItUp_Logger::log_info($support_logname,__METHOD__, 'Send Support Request');
 
 		$error=false;
-		if( wp_verify_nonce( $_REQUEST['_wpnonce'], "{$this->namespace}-support-form" ) ) {
+		if ( wp_verify_nonce( $nonce, "{$this->namespace}-support-form" ) ) {
 
 			WPBackItUp_Logger::log_info($support_logname,__METHOD__, 'Send support request');
-			WPBackItUp_Logger::log($support_logname, $_POST);
+			// Do not log the request: it contains the nonce.
 
-			//save the email in place of transient
-			$this->set_support_email($_POST['support_email']);
-
-			// save the transients in case of error
-			foreach( $_POST as $key => $val ){
-				set_transient($key, __($val, $this->namespace), 60);
+			// Save the form's own fields in transients (shown again if there is an error).
+			$support_fields = array( 'support_email', 'support_ticket_id', 'support_body' );
+			foreach ( $support_fields as $field ) {
+				if ( isset( $_POST[ $field ] ) && is_string( $_POST[ $field ] ) ) {
+					$value = 'support_body' === $field ? sanitize_textarea_field( wp_unslash( $_POST[ $field ] ) ) : sanitize_text_field( wp_unslash( $_POST[ $field ] ) );
+					set_transient( $field, $value, 60 );
+				}
 			}
 
 			//validate form fields
-			if(empty($_POST['support_email']) || !is_email($_POST['support_email']))
-			{
+			if ( '' === $support_email || ! is_email( $support_email ) ) {
 				$error=true;
-				set_transient('error-support-email', __('Please enter a valid email', $this->namespace), 60);
+				set_transient( 'error-support-email', __( 'Please enter a valid email', 'wp-backitup' ), 60 );
+			} else {
+				// Saved only once it is a valid email (IR-14).
+				$this->set_support_email( $support_email );
 			}
 
 
-            if(empty($_POST['support_ticket_id']))
-            {
-                $error=true;
-                set_transient('error-support-ticket', __('Please enter your support ticket id', $this->namespace), 60);
-            }else {
-                if(!is_numeric($_POST['support_ticket_id']))
-                {
-                    $error=true;
-                    set_transient('error-support-ticket', __('Please only enter numbers in this field', $this->namespace), 60);
-                }
-            }
+			if ( '' === $support_ticket_id ) {
+				$error = true;
+				set_transient( 'error-support-ticket', __( 'Please enter your support ticket id', 'wp-backitup' ), 60 );
+			} elseif ( ! is_numeric( $support_ticket_id ) ) {
+				$error = true;
+				set_transient( 'error-support-ticket', __( 'Please only enter numbers in this field', 'wp-backitup' ), 60 );
+			}
 
 //			if(empty($_POST['support_subject']))
 //			{
 //				$error=true;
-//				set_transient('error-support-subject', __('Please enter a short description of your problem', $this->namespace), 60);
+			// set_transient('error-support-subject', __( 'Please enter a short description of your problem', 'wp-backitup' ), 60);
 //			}
 
 //			if(empty($_POST['support_body']))
 //			{
 //				$error=true;
-//				set_transient('error-support-body', __('Please enter your problem description', $this->namespace), 60);
+			// set_transient('error-support-body', __( 'Please enter your problem description', 'wp-backitup' ), 60);
 //			}
 
 			$include_logs=true; //always send logs
@@ -1763,6 +1805,10 @@ class WPBackitup_Admin {
 					include_once 'class-utility.php';
 				}
 
+				if ( ! class_exists( 'WPBackItUp_FileSystem' ) ) {
+					include_once 'class-filesystem.php';
+				}
+
 				$premium_installed=false;
                 if( class_exists('WPBackitup_Premium') ) {
 	                $premium_installed=true;
@@ -1773,17 +1819,20 @@ class WPBackitup_Admin {
 				if ($include_logs){
 					$logs_path = WPBACKITUP__PLUGIN_PATH .'logs';
 
-					//copy/replace WP debug file
-					$wpdebug_file_path = WPBACKITUP__CONTENT_PATH . '/debug.log';
-					WPBackItUp_Logger::log_info($support_logname,__METHOD__, 'Copy WP Debug: ' .$wpdebug_file_path);
-					if (file_exists($wpdebug_file_path)) {
-						copy( $wpdebug_file_path, $logs_path .'/wpdebug.log' );
-					}
-
-
-					$zip_file_path = $logs_path . '/logs_' . $support_request_id . '.zip';
+					// Recent plugin logs only, plus a debug.log tail inside the zip; no copy in logs/ (LH-3, F2-2).
+					// The random suffix makes the archive name unguessable (F2-1).
+					$zip_file_path = $logs_path . '/logs_' . $support_request_id . '_' . wp_generate_password( 16, false, false ) . '.zip';
 					$zip = new WPBackItUp_Zip($support_logname,$zip_file_path);
-					$zip->zip_log_files_in_folder($logs_path,$support_request_id);
+					$zip->zip_log_files_filtered( self::support_log_files( $logs_path ), $support_request_id );
+
+					$debuglog_bytes = self::support_debuglog_bytes( isset( $_POST['support_debuglog'] ) ? wp_unslash( $_POST['support_debuglog'] ) : null ); // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- nonce checked above; value checked against an allowlist.
+					WPBackItUp_Logger::log_info( $support_logname, __METHOD__, 'debug.log tail bytes: ' . $debuglog_bytes );
+					if ( $debuglog_bytes > 0 ) {
+						$tail = WPBackItUp_FileSystem::read_file_tail( WPBACKITUP__CONTENT_PATH . '/debug.log', $debuglog_bytes );
+						if ( '' !== $tail ) {
+							$zip->add_from_string( $support_request_id . '/wpdebug.log', $tail );
+						}
+					}
 					$zip->close();
 
 					$logs_attachment = array( $zip_file_path  );
@@ -1796,8 +1845,8 @@ class WPBackitup_Admin {
 
                 $wpbackitup_license = new WPBackItUp_License();
 				$from_name=$wpbackitup_license->get_customer_name();
-                $support_from_email=$_POST['support_email'];
-                $support_subject = '[#' .trim($_POST['support_ticket_id']) .']';
+				$support_from_email = $support_email;
+				$support_subject    = '[#' . trim( $support_ticket_id ) . ']';
 
                 $site_info = 'WordPress Site: <a href="'  . home_url() . '" target="_blank">' . home_url() .'</a><br/>';
 				$site_info .="WordPress Version: " . get_bloginfo( 'version') .' <br />';
@@ -1813,12 +1862,14 @@ class WPBackitup_Admin {
 	                }
 				}
 
-                $support_body=$site_info . '<br/><br/><b>Customer Comments:</b><br/><br/>' . $_POST['support_body'];
+				// The admin's message is plain text (S-5); send_email_v2() converts its line breaks.
+				$customer_comments = isset( $_POST['support_body'] ) && is_string( $_POST['support_body'] ) ? esc_html( sanitize_textarea_field( wp_unslash( $_POST['support_body'] ) ) ) : '';
+				$support_body      = $site_info . '<br/><br/><b>Customer Comments:</b><br/><br/>' . $customer_comments;
 
                 if ($utility->send_email_v2($support_to_address,$support_subject,$support_body,$logs_attachment,$from_name,$support_from_email,$support_from_email)){
 	                // get rid of the transients
-					foreach( $_POST as $key => $val ){
-						delete_transient($key);
+					foreach ( $support_fields as $field ) {
+						delete_transient( $field );
 					}
 
 					//send safe logs
@@ -1850,14 +1901,12 @@ class WPBackitup_Admin {
 
         $registration_logname='debug_registration';
         WPBackItUp_Logger::log_info($registration_logname,__METHOD__, 'Register WPBackItUp');
-        WPBackItUp_Logger::log($registration_logname,var_export($_POST,true));
+		// Do not log the request: it contains the nonce and the license key.
 
         //First lets check the license
-        $license_key = $_POST['license_key'];
-        $license_key = $this->_sanitize($license_key);
-
-        $product_id = $_POST['product_id'];
-        $product_id = $this->_sanitize($product_id);
+		// Q-6: each field may be absent; read with isset, unslash and sanitize.
+		$license_key = self::posted_text( 'license_key' );
+		$product_id  = self::posted_text( 'product_id' );
 
         $wpbackitup_license = new WPBackItUp_License();
 
@@ -1870,13 +1919,12 @@ class WPBackitup_Admin {
 
             WPBackItUp_Logger::log_info($registration_logname,__METHOD__, 'Register WPBackItUp LITE');
 
-            $val           = $_POST['license_email'];
-            $license_email = $this->_sanitize( $val );
+			$license_email = self::posted_text( 'license_email' );
             if ( ! empty( $license_email ) && filter_var( $license_email, FILTER_VALIDATE_EMAIL ) ) {
-                $urlparts = parse_url( site_url() );
+				$urlparts = wp_parse_url( site_url() );
                 $domain   = $urlparts['host'];
 
-                $license_name = $_POST['license_name'];
+				$license_name = self::posted_text( 'license_name' );
 
                 //save options to DB
                 $this->set_option( 'license_customer_email', $license_email );
@@ -1893,18 +1941,16 @@ class WPBackitup_Admin {
 
 
                 $registration_response = $wpbackitup_license->register_ce($form_data);
-                if ( false===$registration_response ) {
-                    WPBackItUp_Logger::log_error($registration_logname,__METHOD__, 'Unable to register using SSL - attempting NONSSL' );
-                    //try without SSL
-                    if ( false===$wpbackitup_license->register_ce($form_data,false) ) {
-                        WPBackItUp_Logger::log_error($registration_logname,__METHOD__, 'Unable to register using SSL' );
-                    }
-                }
+				if ( false === $registration_response ) {
+					// No plain-HTTP retry (N10).
+					WPBackItUp_Logger::log_error( $registration_logname, __METHOD__, 'Unable to register (HTTPS)' );
+				}
             }
         }
 
         // Redirect back to the options page with the message flag to show the saved message
-        wp_safe_redirect( $_REQUEST['_wp_http_referer'] . '&update=1' );
+		$referer = wp_get_referer(); // IR-14.
+		wp_safe_redirect( ( false !== $referer ? $referer : admin_url( 'admin.php?page=wp-backitup' ) ) . '&update=1' );
         exit;
 
     }
@@ -2007,12 +2053,30 @@ class WPBackitup_Admin {
     }
 
 
+	/**
+	 * Whether a backup retention value is a whole number of 1 or more (F6, 037).
+	 *
+	 * @param mixed $value Posted or stored value.
+	 * @return bool
+	 */
+	public static function is_valid_retained_number( $value ) {
+		if ( is_int( $value ) ) {
+			return $value >= 1;
+		}
+		return is_string( $value ) && '' !== $value && ctype_digit( $value ) && (int) $value >= 1;
+	}
+
     /**
     * Getter - backup retained number - derived property
     */
     public function backup_retained_number(){
         if (empty($this->backup_retained_number)) {
             $this->backup_retained_number = $this->get_option('backup_retained_number');
+
+			// A stored value that isn't a whole number of 1 or more (saved before 2.2.0 validated it)
+			// falls back to the default below, so the purge never keeps fewer than one backup (F6, 037).
+			$stored                       = is_string( $this->backup_retained_number ) ? trim( $this->backup_retained_number ) : $this->backup_retained_number;
+			$this->backup_retained_number = self::is_valid_retained_number( $stored ) ? (int) $stored : null;
 
             //If not set then use the defaults
             if (empty($this->backup_retained_number)) {
@@ -2229,12 +2293,14 @@ class WPBackitup_Admin {
 
     /**---------- SETTERS --------------- **/
 
-    function set_logging($value){
-        if ($value || $value=='true')
-            $this->set('logging', 'true');
-        else
-            $this->set('logging', 'false');
-    }
+	/**
+	 * Store the logging setting as 1/0, as the Settings page does (IR-05).
+	 *
+	 * @param mixed $value Truthy or 'true' turns logging on.
+	 */
+	public function set_logging( $value ) {
+		$this->set( 'logging', ( 'false' !== $value && $value ) ? 1 : 0 );
+	}
 
     function set_backup_count($value){
         $this->set('backup_count', $value);
@@ -2440,6 +2506,39 @@ class WPBackitup_Admin {
         return $backup_job_name;
     }
 
+	/**
+	 * Is $name a safe restore selection?
+	 * It must be the exact job name of a completed backup job, a single path
+	 * segment with no glob characters, and its folder (resolved the same way
+	 * Premium resolves it) must be a direct child of the backup root.
+	 *
+	 * @param mixed $name Restore selection (job name).
+	 * @return bool
+	 */
+	public static function is_valid_restore_backup_name( $name ) {
+		if ( ! is_string( $name ) || basename( $name ) !== $name
+			|| 1 !== preg_match( '/^[^\\\\\/\x00-\x1F*?\[\]]+_\d{10,14}$/D', $name ) ) {
+			return false;
+		}
+
+		$jobs = WPBackItUp_Job::get_jobs_by_job_name( WPBackItUp_Job::BACKUP, $name, array( WPBackItUp_Job::COMPLETE ) );
+		if ( false === $jobs ) {
+			return false;
+		}
+
+		// Same resolution as WPBackItUp_Premium_Restore::__construct(): the folder of a completed
+		// job that exists (049, F1), else the unprefixed folder of a pre-2.2.0 upload.
+		$folder = WPBACKITUP__BACKUP_PATH . '/' . $name;
+		if ( ! file_exists( $folder ) ) {
+			$folder = WPBackItUp_Job::find_backup_folder( $name );
+		}
+
+		$real_folder = is_string( $folder ) ? realpath( $folder ) : false;
+		$real_root   = realpath( WPBACKITUP__BACKUP_PATH );
+
+		return false !== $real_folder && false !== $real_root && dirname( $real_folder ) === $real_root;
+	}
+
 	public static function is_authorized(){
 
 		$permission_logname='debug_permissions';
@@ -2550,7 +2649,82 @@ class WPBackitup_Admin {
      *  -- Runs on plugin initialization
      *  -- note admin activation hook does NOT get called on plugin updates
      */
+	/**
+	 * Plugin logs for a Support request: modified after the 2.2.0 cut-off and in the last 7 days,
+	 * newest first, at most 25 MB uncompressed (LH-3).
+	 *
+	 * @param string $logs_path Logs folder.
+	 * @return array Full paths.
+	 */
+	public static function support_log_files( $logs_path ) {
+		$since = max( (int) get_option( 'wp-backitup_logs_cutoff', time() ), time() - 7 * DAY_IN_SECONDS );
+		$cap   = 25 * MB_IN_BYTES;
+		$files = array();
+		foreach ( (array) scandir( $logs_path ) as $file ) {
+			$path = $logs_path . DIRECTORY_SEPARATOR . $file;
+			if ( ! in_array( pathinfo( $file, PATHINFO_EXTENSION ), array( 'log', 'info', 'debug', 'error' ), true ) || ! is_file( $path ) ) {
+				continue;
+			}
+			$mtime = filemtime( $path );
+			if ( false !== $mtime && $mtime >= $since ) {
+				$files[ $path ] = $mtime;
+			}
+		}
+		arsort( $files );
+
+		$selected = array();
+		$total    = 0;
+		foreach ( array_keys( $files ) as $path ) {
+			$size = (int) filesize( $path );
+			if ( $total + $size > $cap ) {
+				continue; // Too big for what is left; smaller, older logs may still fit.
+			}
+			$total     += $size;
+			$selected[] = $path;
+		}
+		return $selected;
+	}
+
+	/**
+	 * Size of the debug.log tail for a Support request: one of the form's values, else the default.
+	 *
+	 * @param mixed $posted Posted support_debuglog value.
+	 * @return int Bytes (0 = none).
+	 */
+	public static function support_debuglog_bytes( $posted ) {
+		$allowed = array( 0, 262144, 1048576, 5242880 );
+		if ( is_string( $posted ) && ctype_digit( $posted ) && in_array( (int) $posted, $allowed, true ) ) {
+			return (int) $posted;
+		}
+		return (int) WPBACKITUP__SUPPORT_DEBUGLOG_BYTES;
+	}
+
     public static function maybe_update() {
+
+		// Logs written before this version are never sent with a Support request (LH-3). Set once.
+		if ( false === get_option( 'wp-backitup_logs_cutoff' ) ) {
+			add_option( 'wp-backitup_logs_cutoff', time(), '', false );
+		}
+
+		// Logging used to be stored as 'true'/'false' by set_logging() (IR-05): store 1/0.
+		$logging = get_option( 'wp-backitup_logging' );
+		if ( 'true' === $logging || 'false' === $logging ) {
+			update_option( 'wp-backitup_logging', 'true' === $logging ? 1 : 0 );
+		}
+
+		// The weekly event had no handler (IR-10): remove it (runs until done).
+		if ( wp_next_scheduled( 'wpbackitup_weekly_scheduled_events' ) ) {
+			WPBackItUp_Cron::unschedule_events();
+		}
+
+		// Usage tracking was removed in 2.2.0: drop its options and cron event (runs until done).
+		// Old consent is not kept on purpose: a future Premium feature must ask again.
+		if ( false !== get_option( 'wp-backitup_allow_usage_tracking' ) || wp_next_scheduled( 'wpbackitup_daily_scheduled_events' ) ) {
+			delete_option( 'wp-backitup_allow_usage_tracking' );
+			delete_option( 'wp-backitup_tracking_notice' );
+			delete_option( 'wp-backitup_ut_last_send' );
+			wp_clear_scheduled_hook( 'wpbackitup_daily_scheduled_events' );
+		}
 
 		//if the plugin version is less than current, run the update
         $current_plugin_major_version = get_option( 'wp-backitup_major_version',0 );
@@ -2612,7 +2786,14 @@ class WPBackitup_Admin {
         wp_clear_scheduled_hook('wpbackitup_check_updates');
         wp_clear_scheduled_hook('wpbackitup_cleanup_old_events');
         wp_clear_scheduled_hook('wpbackitup_aggregate_security');
-    }
+
+		// The old weekly event and the background processors' healthchecks (IR-10).
+		wp_clear_scheduled_hook( 'wpbackitup_weekly_scheduled_events' );
+		wp_clear_scheduled_hook( 'wpbackitup_background_process_cron' );
+		wp_clear_scheduled_hook( 'wpbackitup_cleanup_process_cron' );
+		wp_clear_scheduled_hook( 'wpbackitup_file_cleanup_process_cron' );
+		wp_clear_scheduled_hook( 'wpbackitup_directory_cleanup_process_cron' );
+	}
 
     /* ---------------------     PRIVATES      -----------------------------------------*/
 
@@ -2639,12 +2820,16 @@ class WPBackitup_Admin {
 
         if( ! empty($job_id)) {
             $current_job = WPBackItUp_Job::get_job_by_id($job_id);
+			if ( false === $current_job ) { // Unknown job: never call methods on false (N12).
+				WPBackItUp_Logger::log_info( $events_logname, $process_id, sprintf( '(%s) No job found.', $job_id ) );
+				return;
+			}
             $job_type= $current_job->getJobType();
             $job_run_type= $current_job->getJobRunType();
             WPBackItUp_Logger::log_info($events_logname,$process_id, sprintf('(%s) Begin:%s-%s',$job_id,$job_type,$job_run_type));
 
             if (false!==$current_job) {
-                WPBackItUp_Logger::log_info($events_logname,$process_id, sprintf('Job found:(%s)',var_export($current_job,true)));
+				WPBackItUp_Logger::log_info( $events_logname, $process_id, 'Job found: ' . WPBackItUp_DataAccess::job_log_summary( $current_job ) ); // Never the job meta (089).
 
                 //IF job is active or queued then proceed
                 if (WPBackItUp_Job::ACTIVE ==$current_job->getJobStatus() || WPBackItUp_Job::QUEUED==$current_job->getJobStatus() ){

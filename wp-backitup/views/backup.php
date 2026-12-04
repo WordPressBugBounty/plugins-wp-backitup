@@ -41,7 +41,7 @@
         $backup_dir = WPBACKITUP__CONTENT_PATH . '/' . WPBACKITUP__BACKUP_FOLDER;
         $backup_folder_exists=false;
         if( !is_dir($backup_dir) ) {
-            if (@mkdir($backup_dir, 0755)){
+            if (@mkdir($backup_dir, 0755)){ // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- backup root created 0755 on purpose; wp_mkdir_p() would copy wp-content's permissions.
                 $backup_folder_exists=true;
             }
         }else{
@@ -50,7 +50,7 @@
 
         //Scan backup folder for backups and import
 
-        scan_import_backups($backup_dir);
+		wpbackitup_scan_import_backups( $backup_dir );
 
         //Show the last 10 if they exist
         $backup_list_size=10;//$number_retained_archives;
@@ -62,7 +62,7 @@
  *
  * @param $backup_dir
  */
-function scan_import_backups($backup_dir){
+function wpbackitup_scan_import_backups( $backup_dir ) {
     global $debug_backup_view_log;
 
     //Cleanup old backups - this can be removed in a few months.
@@ -114,14 +114,24 @@ function scan_import_backups($backup_dir){
             //Is this a BackItUp archive
             if ( empty( $folder_name )  || $extension!='.zip' ) {
                 WPBackItUp_Logger::log_error( $debug_backup_view_log, __METHOD__, 'File does not appear to be a WPBackItUp backup archive:'. $file );
-                unlink( $file );//get rid of it
+				wp_delete_file( $file ); // get rid of it
                 continue;
             }
 
-            //Does folder exist
-            $backup_archive_folder = WPBACKITUP__BACKUP_PATH . '/' . $folder_name;
+			// A name with HTML characters would become a job name shown in the admin pages (IR-12): skip it, keep the file.
+			if ( 1 === preg_match( '/[<>"\'&\x60]/', $folder_name ) ) {
+				WPBackItUp_Logger::log_error( $debug_backup_view_log, __METHOD__, 'Archive name has characters that are not allowed, not imported: ' . sanitize_file_name( basename( $file ) ) );
+				continue;
+			}
+
+			// The backup's existing folder, else a new <16 random>_<job name> folder (IR-04 B).
+			if ( ! class_exists( 'WPBackItUp_Backup' ) ) {
+				include_once WPBACKITUP__PLUGIN_PATH . 'lib/includes/class-backup.php';
+			}
+			// Archives of the same backup found in this scan share the folder chosen for the first one.
+			$backup_archive_folder = isset( $job_import_list[ $folder_name ] ) ? $job_import_list[ $folder_name ] : WPBackItUp_Backup::import_folder_path( $folder_name );
             if ( ! is_dir( $backup_archive_folder ) ) {
-                if ( ! mkdir( $backup_archive_folder, 0755 ) ) {
+                if ( ! mkdir( $backup_archive_folder, 0755 ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- folder for an imported backup, created 0755 on purpose.
                     WPBackItUp_Logger::log_error( $debug_backup_view_log, __METHOD__, 'Folder is not writable:' . $backup_archive_folder );
                     continue;
                 } else {
@@ -135,7 +145,7 @@ function scan_import_backups($backup_dir){
             //move the file to the archive folder
             //will overwrite if exists
             $target_file = $backup_archive_folder . "/" . basename( $file );
-            if ( ! rename( $file, $target_file ) ) {
+            if ( ! rename( $file, $target_file ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- moves a loose archive into its backup folder (same volume), overwriting an earlier copy.
                 WPBackItUp_Logger::log_error( $debug_backup_view_log, __METHOD__, 'Cant move zip file to backup folder' );
                 continue;
             } else{
@@ -177,14 +187,14 @@ function scan_import_backups($backup_dir){
                         $job = is_array( $jobs ) ? current( $jobs ) : false;
                     }
 
-                    WPBackItUp_Logger::log_info( $debug_backup_view_log,__METHOD__, $job );
+					WPBackItUp_Logger::log_info( $debug_backup_view_log, __METHOD__, WPBackItUp_DataAccess::job_log_summary( $job ) ); // Never the job meta (089).
 
                     //if job exists - update job meta
                     if ( false !== $job ) {
                         WPBackItUp_Logger::log_info( $debug_backup_view_log,__METHOD__, 'Update Job Meta' );
 
                         $file_system = new WPBackItUp_FileSystem();
-                        $zip_files   = $file_system->get_fileonly_list_with_filesize( $job_path, 'zip' );
+						$zip_files   = WPBackItUp_FileSystem::without_log_archives( $file_system->get_fileonly_list_with_filesize( $job_path, 'zip' ) );
 
                         WPBackItUp_Logger::log_info( $debug_backup_view_log,__METHOD__, $zip_files );
 
@@ -208,14 +218,6 @@ function scan_import_backups($backup_dir){
     <img height="60" src="<?php echo esc_url( WPBACKITUP__PLUGIN_URL . "images/wpbackitup-logo-small.png" );?>"
     </a>
     <h2>WPBackItUp Backup &amp; Restore </h2>
-    <?php // Show the review button only when user has more than two successfull backup or restore
-    /*
-        if( $this->successful_backup_count() > 2 || $this->successful_restore_count() > 2 ) {
-    ?>
-            <a target="_blank" href="https://wordpress.org/support/plugin/wp-backitup/reviews/?filter=5" class="button button-hero button-primary wpbiu-button">Review Plugin</a>
-    <?php  }
-    */
-    ?>
 </div>
 
 <?php // Notification Widget
@@ -322,13 +324,6 @@ if (!$backup_folder_exists) {
     <!--Available Backups section-->
     <div class="widget">
       <h3><span class="dashicons dashicons-download"></span> <?php esc_html_e('Available Backups', 'wp-backitup'); ?></h3>
-
-    <!--View Log Form-->
-    <form id = "viewlog" name = "viewlog" action="<?php echo esc_url( get_admin_url() . "admin-post.php" ); ?>" method="post">
-        <input type="hidden" name="action" value="viewlog">
-        <input type="hidden" id="backup_name" name="backup_name" value="">
-        <?php wp_nonce_field($this->namespace . "-viewlog"); ?>
-    </form>
 
 
     <form id = "download_backup" name = "download_backup" action="<?php echo esc_url( get_admin_url() . "admin-post.php" ); ?>" method="post">
@@ -491,9 +486,12 @@ if (!$backup_folder_exists) {
               <?php endif ?>
 
               <?php if ($this->successful_backup_count()>=1) : ?>
-                <p><?php 
-                /* translators: %s: Number of successful backups */
-                printf(__('Congratulations! You have performed <span style="font-weight:bold;font-size:medium;color: green">%s</span> successful backups.', 'wp-backitup'), esc_html($this->successful_backup_count())) ?></p>
+				<p>
+					<?php
+					/* translators: %s: Number of successful backups */
+					printf( wp_kses_post( __( 'Congratulations! You have performed <span style="font-weight:bold;font-size:medium;color: green">%s</span> successful backups.', 'wp-backitup' ) ), esc_html( $this->successful_backup_count() ) );
+					?>
+				</p>
                 <p><span style="font-weight:bold;font-size:medium"><?php esc_html_e('Tips', 'wp-backitup') ?></span>
                    <br/>1)&nbsp;<?php esc_html_e('Backup your site at least once per week','wp-backitup') ?>
                    <br/>2)&nbsp;<?php esc_html_e('Download all your backups and store them somewhere safe', 'wp-backitup') ?>

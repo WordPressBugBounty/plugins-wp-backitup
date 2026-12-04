@@ -13,28 +13,91 @@
 
 
     /*** Globals ***/
-	$upload_logname='debug_upload';
-    $backup_folder_root = WPBACKITUP__BACKUP_PATH .'/';
+$upload_logname     = 'debug_upload';
+$backup_folder_root = WPBACKITUP__BACKUP_PATH . '/';
+
+// Every request-derived value starts empty.
+$chunk         = -1;
+$chunks        = 0;
+$zip_file_name = '';
+$folder_name   = '';
+$max_chunks    = 200000; // 100 GB (uploader max) at 512 KB chunks.
 
     //*****************//
     //*** MAIN CODE ***//
     //*****************//
-	WPBackItUp_Logger::log($upload_logname,'***BEGIN UPLOAD***');
-	WPBackItUp_Logger::log($upload_logname,$_POST);
+WPBackItUp_Logger::log( $upload_logname, '***BEGIN UPLOAD***' );
+// Do not log $_POST: it contains the nonce.
 
 
     //verify nonce
-    if ( !wp_verify_nonce($_REQUEST['_wpnonce'],WPBACKITUP__NAMESPACE .'-upload')) {
+$nonce = isset( $_REQUEST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['_wpnonce'] ) ) : '';
+if ( ! wp_verify_nonce( $nonce, WPBACKITUP__NAMESPACE . '-upload' ) ) {
 	    WPBackItUp_Logger::log_error($upload_logname,__METHOD__,'Invalid Nonce');
         echo json_encode( array( 'error' => sprintf( __( 'Invalid Nonce','wp-backitup' ) ) ) );
         exit;
 
     }
 
+// Validate every request value before anything is written.
+$raw_name   = isset( $_POST['name'] ) ? wp_unslash( $_POST['name'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- validated below by basename() and allowlist regex
+$raw_chunk  = isset( $_POST['chunk'] ) ? wp_unslash( $_POST['chunk'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- validated below by ctype_digit() and range check
+$raw_chunks = isset( $_POST['chunks'] ) ? wp_unslash( $_POST['chunks'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- validated below by ctype_digit() and range check
+
+$upload_error = '';
+$name_error   = false; // true when the file name is the problem (user gets rename guidance).
+if ( ! isset( $_FILES['async-upload'] ) || ! is_array( $_FILES['async-upload'] ) ) {
+	$upload_error = 'No upload file';
+} elseif ( ! is_string( $raw_chunk ) || ! is_string( $raw_chunks )
+	|| ! ctype_digit( $raw_chunk ) || ! ctype_digit( $raw_chunks ) ) {
+	// Also rejects non-chunked uploads (no chunk/chunks).
+	$upload_error = 'Invalid or missing chunk parameters';
+} elseif ( ! is_string( $raw_name ) || '' === $raw_name ) {
+	$upload_error = 'Missing file name';
+	$name_error   = true;
+} else {
+	$chunk         = (int) $raw_chunk;
+	$chunks        = (int) $raw_chunks;
+	$zip_file_name = basename( $raw_name );
+
+	if ( $chunks < 1 || $chunks > $max_chunks || $chunk >= $chunks ) {
+		$upload_error = 'Chunk out of range';
+	} elseif ( 1 !== preg_match(
+		// No path separators or control characters, and no HTML characters (IR-12): the folder name becomes the job name.
+		'/^([^\\\\\/\x00-\x1F<>"\'&\x60]+)-(main|plugins|themes|uploads|others|backupset)-(\d{10,14})\.zip$/D',
+		$zip_file_name,
+		$matches
+	) ) {
+		$upload_error = 'Invalid file name: ' . sanitize_file_name( $zip_file_name );
+		$name_error   = true;
+	} elseif ( '.' === $matches[1] || '..' === $matches[1] ) {
+		$upload_error = 'Invalid folder name';
+		$name_error   = true;
+	} else {
+		$folder_name = $matches[1];
+	}
+}
+
+if ( '' !== $upload_error ) {
+	WPBackItUp_Logger::log_error( $upload_logname, __METHOD__, $upload_error );
+	$user_message = $name_error
+		? __( 'This file name is not a WPBackItUp backup name. Rename the file to its original backup name (for example, remove a " (1)" your browser added) and upload it again.', 'wp-backitup' )
+		: __( 'Upload does not appear to be a WPBackItUp backup archive file.', 'wp-backitup' );
+	echo wp_json_encode( array( 'error' => $user_message ) );
+	exit;
+}
+WPBackItUp_Logger::log_info( $upload_logname, __METHOD__, sprintf( 'Upload chunk %d of %d: %s', $chunk + 1, $chunks, $zip_file_name ) );
+
+// Store the incoming chunk under a server-chosen name, never the client's.
+// Temporary names come from a server secret, not the archive name (IR-04 D): stable across
+// the chunk requests of one upload, not guessable without the site's salts.
+$upload_key                     = wp_hash( $zip_file_name . '|' . get_current_user_id(), 'nonce' );
+$_FILES['async-upload']['name'] = $upload_key . '_' . $chunk . '.part';
+
     //Check upload folder
     $upload_path = WPBACKITUP__UPLOAD_PATH;
     if (  !is_dir( $upload_path ) ){
-        if ( ! mkdir( $upload_path, 0755 )){
+        if ( ! mkdir( $upload_path, 0755 )){ // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- the plugin's upload staging folder, created 0755 on purpose.
 	        WPBackItUp_Logger::log_error($upload_logname,__METHOD__,'Upload directory is not writable, or does not exist.');
             echo json_encode( array( 'error' => sprintf( __( "Upload directory is not writable, or does not exist.", 'wp-backitup' ) ) ) );
             exit;
@@ -50,10 +113,6 @@
     $farray['ext']       = 'x-gzip';
     $farray['type']      = 'application/octet-stream';
 
-    if ( ! isset( $_POST['chunks'] ) ) {
-        $farray['unique_filename_callback'] = array( $this, 'unique_filename_callback' );
-    }
-
     $status = wp_handle_upload(
         $_FILES['async-upload'],
         $farray
@@ -63,105 +122,72 @@
     remove_filter( 'upload_dir', array( $this, 'upload_dir' ) );
     remove_filter( 'sanitize_file_name', array( $this, 'sanitize_file_name' ) );
 
-    if ( isset( $status['error'] ) ) {
-	    WPBackItUp_Logger::log($upload_logname,$status['error']);
-        echo json_encode( array( 'error' => $status['error'] ) );
-        exit;
-    }
+	if ( isset( $status['error'] ) ) {
+		WPBackItUp_Logger::log_error( $upload_logname, __METHOD__, $status['error'] );
+		echo wp_json_encode( array( 'error' => $status['error'] ) );
+		exit;
+	}
 
-    if ( isset( $_POST['chunks'] ) && isset( $_POST['chunk'] ) ) {
-        $chunk_id       = $_POST['chunk'];
-        $zip_file_name  = basename( $_POST['name'] );
-        $from_file_path = $status['file'];
-        $to_file_path   = $upload_path . '/' . $zip_file_name . '_' . $chunk_id . '.zip.tmp';
-        if ( ! rename( $from_file_path, $to_file_path ) ) {
-            @unlink( $from_file_path );
+	$from_file_path = $status['file'];
+	$to_file_path   = $upload_path . '/' . $upload_key . '_' . $chunk . '.zip.tmp';
+        if ( ! rename( $from_file_path, $to_file_path ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- same-folder rename of an uploaded chunk to its server-chosen name.
+		wp_delete_file( $from_file_path );
 	        WPBackItUp_Logger::log_error($upload_logname,__METHOD__,'Cant rename file.');
-            echo json_encode( array( 'error' => sprintf( __( 'Error: %s', 'wp-backitup' ), __( 'File could not be uploaded', 'wp-backitup' ) ) ) );
+		echo wp_json_encode( array( 'error' => sprintf( /* translators: %s: error message */ __( 'Error: %s', 'wp-backitup' ), __( 'File could not be uploaded', 'wp-backitup' ) ) ) );
             exit;
         }
 
-        // Combine all chunks when done
-        if ( $_POST['chunk'] == $_POST['chunks'] - 1 ) {
-            $zip_file_path = $upload_path . '/' . $zip_file_name;
+	// Combine all chunks when done.
+	if ( $chunk === $chunks - 1 ) {
+			$zip_file_path = $upload_path . '/' . $upload_key . '.zip';
+            // phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.WP.AlternativeFunctions.file_system_operations_fread, WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- joins upload chunks into one archive by streaming; WP_Filesystem has no append.
             if ( $zip_file_handle = fopen( $zip_file_path, 'wb' ) ) {
                 //fetch chunks in order
-                for ( $i = 0; $i < $_POST['chunks']; $i ++ ) {
-                    $chunk_file = $upload_path . '/' . $zip_file_name . '_' . $i . '.zip.tmp';
+			for ( $i = 0; $i < $chunks; $i++ ) {
+					$chunk_file = $upload_path . '/' . $upload_key . '_' . $i . '.zip.tmp';
                     if ( $rh = fopen( $chunk_file, 'rb' ) ) {
                         while ( $line = fread( $rh, 32768 ) ) {
                             fwrite( $zip_file_handle, $line );
                         }
                         fclose( $rh );
-                        @unlink( $chunk_file );
+					wp_delete_file( $chunk_file );
                     }
                 }
                 fclose( $zip_file_handle );
+                // phpcs:enable
 
                 $status['file'] = $zip_file_path;
 
                 //File is finished uploading now move to backup project folder
 
-                //remove the suffix
-                $file_name = substr( basename( $zip_file_path ), 0, - 4 );
-
-                //strip off the suffix
-                $prefix      = substr( $file_name, 0, 6 );
-                $suffix      = '';
-                $folder_name = '';
-
-                if ( ( $str_pos = strrpos( $file_name, '-backupset-' ) ) !== false ) {
-                    $suffix      = substr( $file_name, $str_pos );
-                    $folder_name = str_replace( $suffix, '', $file_name );
-                }
-
-                elseif ( ( $str_pos = strrpos( $file_name, '-others-' ) ) !== false ) {
-                    $suffix      = substr( $file_name, $str_pos );
-                    $folder_name = str_replace( $suffix, '', $file_name );
-                }
-
-                elseif ( ( $str_pos = strrpos( $file_name, '-plugins-' ) ) !== false ) {
-                    $suffix      = substr( $file_name, $str_pos );
-                    $folder_name = str_replace( $suffix, '', $file_name );
-                }
-
-                elseif ( ( $str_pos = strrpos( $file_name, '-themes-' ) ) !== false ) {
-                    $suffix      = substr( $file_name, $str_pos );
-                    $folder_name = str_replace( $suffix, '', $file_name );
-                }
-
-                elseif ( ( $str_pos = strrpos( $file_name, '-uploads-' ) ) !== false ) {
-                    $suffix      = substr( $file_name, $str_pos );
-                    $folder_name = str_replace( $suffix, '', $file_name );
-                }
-
-                elseif ( ( $str_pos = strrpos( $file_name, '-main-' ) ) !== false ) {
-                    $suffix      = substr( $file_name, $str_pos );
-                    $folder_name = str_replace( $suffix, '', $file_name );
-                }
-
-                //Is this a BackItUp archive
-                if ( empty( $folder_name ) || empty( $suffix )) {
-	                WPBackItUp_Logger::log_error($upload_logname,__METHOD__,'Upload does not appear to be a WPBackItUp backup archive');
-                    echo json_encode( array( 'error' => sprintf( __( "Upload does not appear to be a WPBackItUp backup archive file.",'wp-backitup' ) ) ) );
-                    unlink( $zip_file_path );//get rid of it
-                    exit;
-                }
-
-                //Does folder exist
-                $backup_archive_folder = WPBACKITUP__BACKUP_PATH . '/' . $folder_name;
+			// $folder_name comes from the validated filename (validation block above).
+			// The backup's existing folder, else a new <16 random>_<job name> folder (IR-04 B).
+			if ( ! class_exists( 'WPBackItUp_Backup' ) ) {
+				include_once WPBACKITUP__PLUGIN_PATH . 'lib/includes/class-backup.php';
+			}
+			$backup_archive_folder = WPBackItUp_Backup::import_folder_path( $folder_name );
                 if ( ! is_dir( $backup_archive_folder ) ) {
-                    if ( ! mkdir( $backup_archive_folder, 0755 ) ) {
+                    if ( ! mkdir( $backup_archive_folder, 0755 ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- the plugin's backup folder, created 0755 on purpose.
 	                    WPBackItUp_Logger::log_error($upload_logname,__METHOD__,'Upload directory is not writable');
                         echo json_encode( array( 'error' => sprintf( __( "Upload directory is not writable, or does not exist.", 'wp-backitup' ) ) ) );
                         exit;
                     }
                 }
 
+			// The archive folder must be a direct child of the backup root.
+			$real_folder = realpath( $backup_archive_folder );
+			$real_root   = realpath( WPBACKITUP__BACKUP_PATH );
+			if ( false === $real_folder || false === $real_root || dirname( $real_folder ) !== $real_root ) {
+				WPBackItUp_Logger::log_error( $upload_logname, __METHOD__, 'Path validation failed: ' . sanitize_file_name( $folder_name ) );
+				wp_delete_file( $zip_file_path );
+				echo wp_json_encode( array( 'error' => __( 'Could not import file into WPBackItUp backup set.', 'wp-backitup' ) ) );
+				exit;
+			}
+
                 //move the file to the archive folder
                 //will overwrite if exists
-                $target_file = $backup_archive_folder . "/" . basename( $zip_file_path );
-                if ( ! rename( $zip_file_path, $target_file ) ) {
+			$target_file = $real_folder . '/' . $zip_file_name;
+                if ( ! rename( $zip_file_path, $target_file ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- moves the joined archive into its backup folder and must overwrite an earlier copy.
 	                WPBackItUp_Logger::log_error($upload_logname,__METHOD__,'Cant move zip file to backup folder');
                     echo json_encode( array( 'error' => sprintf( __( "Could not import file into WPBackItUp backup set.",'wp-backitup' ) ) ) );
                     exit;
@@ -189,14 +215,14 @@
                             $job = is_array($jobs) ? current($jobs) : false;
                         }
 
-                        WPBackItUp_Logger::log($upload_logname,$job);
+						WPBackItUp_Logger::log( $upload_logname, WPBackItUp_DataAccess::job_log_summary( $job ) ); // Never the job meta (089).
 
 
                         if ( false !== $job ) {
                             WPBackItUp_Logger::log($upload_logname,'### Update Zip Files ###');
 
                             $file_system = new WPBackItUp_FileSystem($upload_logname);
-                            $zip_files = $file_system->get_fileonly_list_with_filesize($backup_archive_folder, 'zip');
+							$zip_files   = WPBackItUp_FileSystem::without_log_archives( $file_system->get_fileonly_list_with_filesize( $backup_archive_folder, 'zip' ) );
 
                             WPBackItUp_Logger::log($upload_logname,$zip_files);
 
@@ -208,7 +234,6 @@
                 }
             }
         }
-    }
 
 	WPBackItUp_Logger::log_info($upload_logname,__METHOD__,'End');
 

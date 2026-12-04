@@ -1,4 +1,7 @@
-<?php if (!defined ('ABSPATH')) die('No direct access allowed (viewlog)');
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	die( 'No direct access allowed (download)' );
+}
 
 // Checking safe mode is on/off and set time limit
 if( ini_get('safe_mode') ){
@@ -24,74 +27,89 @@ while (@ob_end_clean());
 @ini_set('zlib.output_compression', 'Off');
 $download_logname='debug_download';
 
-WPBackItUp_Logger::log($download_logname,$_REQUEST);
+// Do not log the full request (contains nonce token).
 
-if ( isset($_REQUEST['_wpnonce']) && !empty($_REQUEST['_wpnonce'])
-    && isset($_REQUEST['backup_file']) && !empty($_REQUEST['backup_file']) ) {
+$backup_filename = '';
+$log_filename    = '';
+$backup_path     = '';
 
-    if ( wp_verify_nonce( $_REQUEST['_wpnonce'], WPBACKITUP__NAMESPACE . '-download_backup' ) ) {
-	    WPBackItUp_Logger::log_info($download_logname,__METHOD__,'nonce verified' );
+$nonce         = isset( $_REQUEST['_wpnonce'] )
+	? sanitize_text_field( wp_unslash( $_REQUEST['_wpnonce'] ) ) : '';
+$raw_file      = isset( $_REQUEST['backup_file'] )
+	? wp_unslash( $_REQUEST['backup_file'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- validated below by basename(), allowlist regex, and realpath() containment
+$download_logs = isset( $_REQUEST['download_logs'] )
+	? sanitize_text_field( wp_unslash( $_REQUEST['download_logs'] ) ) : '';
 
-        //strip off the suffix IF one exists
-        $folder_name = rtrim( $_REQUEST['backup_file'], '.zip' );
+if ( ! empty( $nonce ) && is_string( $raw_file ) && '' !== $raw_file ) {
 
-        if ( ( $str_pos = strrpos( $folder_name, '-backupset-' ) ) !== false ) {
-            $suffix      = substr( $folder_name, $str_pos );
-            $folder_name = str_replace( $suffix, '', $folder_name );
-        }
+	// Refuse any value that is not a bare filename (WordPress.org recommendation, CVE-2026-18386).
+	// Backslashes are refused too: on Linux basename() splits only on '/', so this makes the refusal the same on every server.
+	// basename(), the allowlists and realpath() containment below stay as defence in depth.
+	if ( basename( $raw_file ) !== $raw_file || false !== strpos( $raw_file, '\\' ) ) {
+		WPBackItUp_Logger::log_error( $download_logname, __METHOD__, 'Rejected backup_file: contains a path' );
+	} elseif ( wp_verify_nonce( $nonce, WPBACKITUP__NAMESPACE . '-download_backup' ) ) {
+		WPBackItUp_Logger::log_info( $download_logname, __METHOD__, 'Nonce verified.' );
 
-        elseif ( ( $str_pos = strrpos( $folder_name, '-others-' ) ) !== false ) {
-            $suffix      = substr( $folder_name, $str_pos );
-            $folder_name = str_replace( $suffix, '', $folder_name );
-        }
+		// Sanitize: reduce to a bare filename — strips directory traversal.
+		$backup_file = basename( $raw_file );
 
-        elseif ( ( $str_pos = strrpos( $folder_name, '-plugins-' ) ) !== false ) {
-            $suffix      = substr( $folder_name, $str_pos );
-            $folder_name = str_replace( $suffix, '', $folder_name );
-        }
+		if ( '1' === $download_logs ) {
 
-        elseif ( ( $str_pos = strrpos( $folder_name, '-themes-' ) ) !== false ) {
-            $suffix      = substr( $folder_name, $str_pos );
-            $folder_name = str_replace( $suffix, '', $folder_name );
-        }
+			// --- Log zip download ---
+			if ( 1 !== preg_match( '/^logs_\d{10,14}(?:_[A-Za-z0-9]{16})?\.zip$/D', $backup_file ) ) {
+				WPBackItUp_Logger::log_error( $download_logname, __METHOD__, 'Invalid log filename: ' . $backup_file );
+			} else {
+				$log_filename = $backup_file;
+				$backup_path  = WPBACKITUP__LOGS_PATH . '/' . $log_filename;
+				WPBackItUp_Logger::log_info( $download_logname, __METHOD__, 'Log file path: ' . $backup_path );
+			}
+		} elseif ( 1 !== preg_match(
+			'/^(.+)-(main|plugins|themes|uploads|others|backupset)-(\d{10,14})\.zip$/D',
+			$backup_file,
+			$matches
+		) ) {
+			// --- Backup zip download: invalid filename ---
+			WPBackItUp_Logger::log_error( $download_logname, __METHOD__, 'Invalid backup filename: ' . $backup_file );
+		} else {
+			// --- Backup zip download ---
+			$folder_name     = $matches[1];
+			$backup_filename = $backup_file;
+			$backup_path     = WPBACKITUP__BACKUP_PATH . '/' . $folder_name . '/' . $backup_filename;
+			WPBackItUp_Logger::log_info( $download_logname, __METHOD__, 'Backup file path: ' . $backup_path );
+		}
 
-        elseif ( ( $str_pos = strrpos( $folder_name, '-uploads-' ) ) !== false ) {
-            $suffix      = substr( $folder_name, $str_pos );
-            $folder_name = str_replace( $suffix, '', $folder_name );
-        }
+		// If file doesn't exist, look for secure path via job lookup.
+		if ( ! empty( $backup_filename ) && '' !== $backup_path && ! file_exists( $backup_path ) ) {
+			$file_name = basename( $backup_path );
+			$job_name  = basename( dirname( $backup_path ) );
+			// The job whose folder holds this file; never a deleted job (049, F1).
+			$secure_folder = WPBackItUp_Job::find_backup_folder( $job_name, $file_name, array( WPBackItUp_Job::COMPLETE, WPBackItUp_Job::ERROR ) );
+			if ( false !== $secure_folder ) {
+				$backup_path = $secure_folder . '/' . $file_name;
+			}
+		}
 
-        elseif ( ( $str_pos = strrpos( $folder_name, '-main-' ) ) !== false ) {
-            $suffix      = substr( $folder_name, $str_pos );
-            $folder_name = str_replace( $suffix, '', $folder_name );
-        }
-        else {
-            $folder_name="";
-        }
+		// Final path validation: confirm the resolved path is inside the expected root.
+		if ( ( ! empty( $backup_filename ) || ! empty( $log_filename ) ) && '' !== $backup_path && file_exists( $backup_path ) ) {
+			$real_path    = realpath( $backup_path );
+			$allowed_root = ! empty( $log_filename )
+				? realpath( WPBACKITUP__LOGS_PATH )
+				: realpath( WPBACKITUP__BACKUP_PATH );
 
-        if (isset($_REQUEST['download_logs']) && $_REQUEST['download_logs'] == '1') {
-            $log_filename       = $_REQUEST['backup_file'];
-            $backup_path        = WPBACKITUP__LOGS_PATH . '/'. $log_filename;
-            WPBackItUp_Logger::log_info($download_logname,__METHOD__,'Backup file path:' . $backup_path );
-        }else{
-            $backup_filename    = $_REQUEST['backup_file'];            
-            $backup_path        = WPBACKITUP__BACKUP_PATH . '/' . $folder_name . '/' . $backup_filename;
-            WPBackItUp_Logger::log_info($download_logname,__METHOD__,'Backup file path:' . $backup_path );
-        }
-
-        //If file doesnt exist look for secure path
-	    if ( ! file_exists( $backup_path ) ) {
-	    	$file_name = basename($backup_path);
-		    //error_log(var_export($backup_path,true));
-		    $job_name = basename(dirname($backup_path));
-	        $backup_jobs = WPBackItUp_Job::get_jobs_by_job_name( WPBackItUp_Job::BACKUP, $job_name );
-
-	        //If a job was found
-	        if (is_array($backup_jobs) && count($backup_jobs)>0){
-                $backup_job=current($backup_jobs);
-                $backup_path = $backup_job->getBackupFolderPath();
-	            $backup_path = $backup_path."/".$file_name;
-            }
-        }
+			if ( false === $real_path || false === $allowed_root
+				|| 0 !== strpos( $real_path, $allowed_root . DIRECTORY_SEPARATOR ) ) {
+				WPBackItUp_Logger::log_error(
+					$download_logname,
+					__METHOD__,
+					'Path validation failed: ' . $backup_path
+				);
+				// Clear variables so we fall through to the empty-file response.
+				$backup_filename = '';
+				$log_filename    = '';
+			} else {
+				$backup_path = $real_path;
+			}
+		}
 
 	    //error_log(var_export($backup_path,true));
         if ( (!empty($backup_filename) || !empty($log_filename) ) && file_exists( $backup_path ) ) {
@@ -100,7 +118,7 @@ if ( isset($_REQUEST['_wpnonce']) && !empty($_REQUEST['_wpnonce'])
             $chunksize = 1024*1024; // how many bytes per chunk
             $buffer = '';
             $cnt =0;
-            $handle = fopen($backup_path, 'rb');
+            $handle = fopen($backup_path, 'rb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- streams a validated backup or log zip (realpath-checked above) to an authorized admin.
             if ($handle !== false) {
                 //Have the headers already been sent for some reason
                 if (headers_sent()) {
@@ -120,14 +138,14 @@ if ( isset($_REQUEST['_wpnonce']) && !empty($_REQUEST['_wpnonce'])
 
 
                 while (!feof($handle) &&  (connection_status()==0) ) {
-                    $buffer = fread($handle, $chunksize);
+                    $buffer = fread($handle, $chunksize); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- 1 MB chunks so multi-GB archives don't load into memory.
                     // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Binary file data must not be escaped
                     echo $buffer;
                     @ob_flush();
                     @flush();
                 }
 
-                fclose($handle);
+                fclose($handle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the download stream.
                 WPBackItUp_Logger::log_info($download_logname,__METHOD__,'Download complete' );
                 exit();
 
@@ -144,15 +162,13 @@ if ( isset($_REQUEST['_wpnonce']) && !empty($_REQUEST['_wpnonce'])
 	WPBackItUp_Logger::log_error($download_logname,__METHOD__,'Form data missing');
 }
 
-//Return empty file
-header ('Content-type: octet/stream');
-header("Content-Disposition: attachment; filename=empty.log");
-header("Content-Length: 100");
+// Return empty file.
+$empty_body = 'No backup file found.' . PHP_EOL;
+header( 'Content-type: octet/stream' );
+header( 'Content-Disposition: attachment; filename=empty.log' );
+header( 'Content-Length: ' . strlen( $empty_body ) );
 ob_get_clean();
-echo('No backup file found.'. PHP_EOL);
-if (ob_get_level()>1) ob_end_flush();
-
-
-
-
-
+echo esc_html( $empty_body );
+if ( ob_get_level() > 1 ) {
+	ob_end_flush();
+}

@@ -31,8 +31,8 @@ class WPBackItUp_Support {
 
 		$this->render_header();
 
-		$selected = isset( $_GET['tab'] ) ? $_GET['tab'] : 'support';
-		if(isset($_GET['delete_log']) && !empty($_GET['delete_log'])){
+		$selected = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'support'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: the tab parameter only selects which tab is shown; nothing changes.
+		if ( isset( $_GET['delete_log'] ) && ! empty( $_GET['delete_log'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only routes the request: delete_action() verifies the wp-backitup-delete_log nonce before deleting.
 			$this->delete_action();
 		}
 		if ($selected == 'support') $this->support_screen();
@@ -48,7 +48,7 @@ class WPBackItUp_Support {
 
 		?>
 		<div class="updated">
-			<p><?php esc_html_e( 'YOUR MESSAGE', 'text-domain' ); ?></p>
+			<p><?php esc_html_e( 'YOUR MESSAGE', 'wp-backitup' ); ?></p>
 		</div>
 		<?php
 	}
@@ -62,7 +62,7 @@ class WPBackItUp_Support {
 	 * @return void
 	 */
 	private function tabs() {
-		$selected = isset( $_GET['tab'] ) ? $_GET['tab'] : 'support';
+		$selected = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'support'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: the tab parameter only selects which tab is shown; nothing changes.
 		?>
 		<h1 class="nav-tab-wrapper">
 			<a class="nav-tab <?php echo $selected == 'support' ? 'nav-tab-active' : ''; ?>" href="<?php echo esc_url( network_admin_url( add_query_arg( array( 'page' => 'wp-backitup-support' ), 'admin.php' ) ) ); ?>">
@@ -190,7 +190,7 @@ class WPBackItUp_Support {
 						/* translators: %s: URL to support portal */
 						printf(wp_kses_post(__('Please make sure to open a support ticket via WPBackItUp <a href="%s" target="_blank"> support portal.</a> before using this form.', 'wp-backitup')), esc_url('http://support.wpbackitup.com/support/tickets/new')); ?></p>
 									<p><em><?php esc_html_e('The ticket id you receive from your support request should be entered in the ticket id field below.', 'wp-backitup'); ?></em></p>
-									<p><input <?php echo esc_attr( $disabled ) ; ?> type="text" name="support_email" class="wpbiu-form-input" value="<?php echo esc_attr( $support_email ); ?>" size="30" placeholder="<?php esc_attr_e('your email address','wp-backitup')?>">>
+									<p><input <?php echo esc_attr( $disabled ); ?> type="text" name="support_email" class="wpbiu-form-input" value="<?php echo esc_attr( $support_email ); ?>" size="30" placeholder="<?php esc_attr_e( 'your email address', 'wp-backitup' ); ?>">
 										<?php
 										if ( false !== ( $msg = get_transient('error-support-email') ) && $msg)
 										{
@@ -225,6 +225,23 @@ class WPBackItUp_Support {
 									<div style="clear:both;" />
 
 									<p>
+										<label for="support_debuglog"><?php esc_html_e( 'Include the end of the WordPress debug log (debug.log):', 'wp-backitup' ); ?></label>
+										<select name="support_debuglog" id="support_debuglog">
+											<?php
+											$wpb_debuglog_choices = array(
+												0       => __( 'None', 'wp-backitup' ),
+												262144  => __( 'Last 256 KB', 'wp-backitup' ),
+												1048576 => __( 'Last 1 MB', 'wp-backitup' ),
+												5242880 => __( 'Last 5 MB', 'wp-backitup' ),
+											);
+											foreach ( $wpb_debuglog_choices as $wpb_bytes => $wpb_label ) {
+												printf( '<option value="%d"%s>%s</option>', (int) $wpb_bytes, selected( (int) WPBACKITUP__SUPPORT_DEBUGLOG_BYTES, $wpb_bytes, false ), esc_html( $wpb_label ) );
+											}
+											?>
+										</select>
+									</p>
+
+									<p>
 									<div class="submit">
 										<input <?php echo esc_attr( $disabled ) ; ?> type="submit" name="send_ticket" class="button-primary" value="<?php esc_attr_e("Send Logs", 'wp-backitup') ?>" />
 
@@ -238,14 +255,14 @@ class WPBackItUp_Support {
 									</p>
 
 									<?php //Successful email
-									if (!empty($_GET["s"]) && '2' == $_GET["s"]) : ?>
+									if ( ! empty( $_GET['s'] ) && '2' === $_GET['s'] ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: s only selects which support email result message is shown; nothing changes. ?>
 										<div class="isa_error">
 											<?php esc_html_e( 'Support email could not be sent!', 'wp-backitup' ); ?>
 										</div>
 									<?php endif; ?>
 
 									<?php //Successful email
-									if (!empty($_GET["s"]) && '1' == $_GET["s"]) : ?>
+									if ( ! empty( $_GET['s'] ) && '1' === $_GET['s'] ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: s only selects which support email result message is shown; nothing changes. ?>
 									<div class="isa_success">
 										<?php esc_html_e( 'Support email sent successfully!', 'wp-backitup' ); ?>
 									</div>
@@ -289,11 +306,12 @@ class WPBackItUp_Support {
 	/* For delete data data on delete action */
 	//http://localhost/wp-admin/admin.php?page=wp-backitup-support&delete_log=..%2F..%2F..%2F..%2Ftest-delete.php
 	private function delete_action(){
-		if (false!==wp_verify_nonce($_GET['s'],'wp-backitup'. "-delete_log")){
-			$file_name = basename(sanitize_file_name($_GET['delete_log']));
+		$nonce = isset( $_GET['s'] ) && is_string( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : ''; // IR-14.
+		if ( false !== wp_verify_nonce( $nonce, 'wp-backitup-delete_log' ) && isset( $_GET['delete_log'] ) && is_string( $_GET['delete_log'] ) ) {
+			$file_name = basename( sanitize_file_name( wp_unslash( $_GET['delete_log'] ) ) );
 			$filename = WPBACKITUP__LOGS_PATH.'/'.$file_name;
 			if (file_exists($filename)) {
-				unlink($filename);
+				wp_delete_file( $filename );
 			}
 		}
 	}

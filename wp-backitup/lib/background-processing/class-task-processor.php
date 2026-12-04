@@ -66,7 +66,7 @@ class WPBackItUp_Task_Processor extends WPBackItUp_Background_Process {
 				return false;
 			}
 
-			WPBackItUp_Logger::log_info($logname,__METHOD__, sprintf('Job found:(%s)',var_export($job,true)));
+			WPBackItUp_Logger::log_info( $logname, __METHOD__, 'Job found: ' . WPBackItUp_DataAccess::job_log_summary( $job ) ); // Never the job meta (089).
 
 			//If job is active or queued then fire task
 			if (WPBackItUp_Job::ACTIVE == $job->getJobStatus() || WPBackItUp_Job::QUEUED == $job->getJobStatus()) {
@@ -77,28 +77,30 @@ class WPBackItUp_Task_Processor extends WPBackItUp_Background_Process {
 				    WPBackItUp_Job::RESTORE ==  $job_type ||
 				    WPBackItUp_Job::CLEANUP ==  $job_type) {
 
-					$query_args= array(
-						'action' => 'wp-backitup_run_task',
-						'job_id' => $job_id,
-						'nonce'  => wp_create_nonce( 'wp-backitup_run_task' ),
-						'uid'    => current_time('timestamp'), //caching
-					);
+					// The per-job token authorizes the loopback (N1). Jobs queued before 2.2.0 get one now.
+					$token = $job->getJobMetaValue( 'run_task_token', '' );
+					if ( ! is_string( $token ) || '' === $token ) {
+						$token = wp_generate_password( 32, false, false );
+						$job->setJobMetaValue( 'run_task_token', $token );
+					}
 
-					$post_args =  array(
+					// Token in the POST body, never in the URL or the logs.
+					$post_args = array(
 						'timeout'   => 5,
 						'blocking'  => false,
-						'body'      => '',
+						'body'      => array(
+							'action' => 'wp-backitup_run_task',
+							'job_id' => $job_id,
+							'token'  => $token,
+							'uid'    => time(), // Cache buster.
+						),
 						'cookies'   => $_COOKIE,
-						'sslverify' => apply_filters( 'https_local_ssl_verify', false ),
+						'sslverify' => apply_filters( 'https_local_ssl_verify', false ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter for requests to the site itself.
 					);
 
+					WPBackItUp_Logger::log_info( $logname, __METHOD__, 'Before Fire Action:wp-backitup_run_task for job ' . $job_id );
 
-					WPBackItUp_Logger::log_info($logname,__METHOD__,'Before Fire Action:wp-backitup_run_task');
-
-					$url  = add_query_arg( $query_args, admin_url( 'admin-ajax.php' ));
-					WPBackItUp_Logger::log_info($logname,__METHOD__, sprintf('Request: %s ',var_export($url,true)));
-
-					$response =  wp_remote_post( esc_url_raw( $url ), $post_args );
+					$response = wp_remote_post( esc_url_raw( admin_url( 'admin-ajax.php' ) ), $post_args );
 					WPBackItUp_Logger::log_info($logname,__METHOD__, sprintf('Remote Get Response:: %s ',var_export($response,true)));
 
 					if( is_wp_error( $response ) ) { //timeout error is ok
@@ -138,7 +140,7 @@ class WPBackItUp_Task_Processor extends WPBackItUp_Background_Process {
 
 				WPBackItUp_Logger::log_info($logname,__METHOD__,sprintf('Before Fire Action:(%s)%s',$job_id,$hook_name));
 				$task->increment_retry_count();
-				do_action( $hook_name, $task );// RUN TASK
+				do_action( $hook_name, $task ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- resolves to wpbackitup_* (wpbackitup_ + task name). Run task.
 				WPBackItUp_Logger::log_info($logname,__METHOD__, sprintf('After Fire Action:(%s)%s',$job_id ,$hook_name));
 
 				return $item;

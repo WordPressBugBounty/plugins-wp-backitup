@@ -141,7 +141,8 @@ if ( ! class_exists( 'WPBackitup_Admin_Notice' ) ) {
 				'class'		        => '',
 			);
 
-			return apply_filters( 'wp-backitup_default_args', $defaults );
+			$defaults = apply_filters_deprecated( 'wp-backitup_default_args', array( $defaults ), '2.2.0', 'wpbackitup_default_args' );
+			return apply_filters( 'wpbackitup_default_args', $defaults );
 		}
 
 
@@ -178,10 +179,9 @@ if ( ! class_exists( 'WPBackitup_Admin_Notice' ) ) {
 				return;
 			}
 
+			// The dismiss AJAX endpoint and its script were removed (V4a, 2026-11-15): no notice
+			// uses them. A future notice needs a new, nonce-protected dismiss endpoint.
 			add_action( 'admin_notices', array( $this, 'display' ) );
-			add_action( 'admin_footer', array( $this, 'load_script' ) );
-			add_action( 'wp_ajax_wpbackitup_dismiss_notice', array( $this, 'dismiss_notice_ajax' ) );
-
 		}
 
 		/**
@@ -290,8 +290,8 @@ if ( ! class_exists( 'WPBackitup_Admin_Notice' ) ) {
 		public function is_notice_pages(){
 			global $pagenow;
 
-			if(isset($_GET['page'])){
-				if ( false !== strpos($_GET['page'],'wp-backitup-backup')){
+			if ( isset( $_GET['page'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: the page parameter only decides whether the notices show; nothing changes.
+				if ( false !== strpos( sanitize_key( wp_unslash( $_GET['page'] ) ), 'wp-backitup-backup' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: the page parameter only decides whether the notices show; nothing changes.
 					$this->is_wpbackitup_page = true;
 				}
 			}
@@ -327,7 +327,8 @@ if ( ! class_exists( 'WPBackitup_Admin_Notice' ) ) {
 				'updated',
 			);
 
-			return apply_filters( 'wp-backitup_notice_types', $types );
+			$types = apply_filters_deprecated( 'wp-backitup_notice_types', array( $types ), '2.2.0', 'wpbackitup_notice_types' );
+			return apply_filters( 'wpbackitup_notice_types', $types );
 
 		}
 
@@ -478,115 +479,6 @@ if ( ! class_exists( 'WPBackitup_Admin_Notice' ) ) {
 //		}
 
 		/**
-		 * Notice dismissal triggered by Ajax
-		 *
-		 * @return void
-		 */
-		public function dismiss_notice_ajax() {
-
-			//anytime dismiss is fired just set to 0 - IF any are visible it will get reset to 1
-			WPBackItUp_Admin_Bar::set_notices_off();
-
-			if ( ! isset( $_POST['id'] ) || !isset( $_POST['temp_dismiss'] ) || !isset( $_POST['updated_at'])) {
-				echo 0;
-				exit;
-			}
-
-			if ( empty( $_POST['id'] ) || false === strpos( $_POST['id'], 'wpbackitup-' ) ) {
-				echo 0;
-				exit;
-			}
-
-			$id = $this->get_id( str_replace( 'wpbackitup-', '', $_POST['id'] ) );
-			$temp_dismiss = $_POST['temp_dismiss'];
-			$updated_at = $_POST['updated_at'];
-
-			echo esc_html( $this->dismiss_notice( $id , $temp_dismiss , $updated_at ) );
-			exit;
-
-		}
-
-
-
-		/**
-		 * Dismiss a notice
-		 *
-		 * @param string $id ID of the notice to dismiss
-		 *
-		 * @return bool
-		 */
-		public function dismiss_notice( $id , $temp_dismiss , $updated_at ) {
-
-			$notice = $this->get_notice( $this->get_id( $id ) );
-
-			if ( false === $notice ) {
-				return false;
-			}
-
-			if ( $this->is_permanent_dismissed( $id )) {
-				return false;
-			}
-
-			return 'user' === $notice['scope'] ? $this->dismiss_user( $id , $temp_dismiss , $updated_at ) : $this->dismiss_global( $id , $temp_dismiss , $updated_at );
-
-		}
-
-
-		/**
-		 * Dismiss notice for the current user
-		 *
-		 * @param string $id Notice ID
-		 *
-		 * @return int|bool
-		 */
-		private function dismiss_user( $id , $temp_dismiss , $updated_at ) {
-
-			$dismissed = $this->dismissed_user();
-
-			if ( in_array( $id, $dismissed ) ) {
-				return false;
-			}
-
-			$dismiss_param = array(
-				'id' => $id,
-				'temp_dismiss' => $temp_dismiss,
-				'updated_at' => $updated_at
-				);
-			array_push( $dismissed, $dismiss_param );
-
-			return update_user_meta( get_current_user_id(), 'wp-backitup_dismissed_notices', $dismissed );
-
-		}
-
-
-		/**
-		 * Dismiss notice globally on the site
-		 *
-		 * @param string $id Notice ID
-		 *
-		 * @return bool
-		 */
-		private function dismiss_global( $id , $temp_dismiss , $updated_at) {
-
-			$dismissed = $this->dismissed_global();
-
-			if ( in_array( $id, $dismissed ) ) {
-				return false;
-			}
-
-			$dismiss_param = array(
-				'id' => $id,
-				'temp_dismiss' => $temp_dismiss,
-				'updated_at' => $updated_at
-				);
-			array_push( $dismissed, $dismiss_param );
-
-			return update_option( 'wp-backitup_dismissed_notices', $dismissed );
-
-		}
-
-
-		/**
 		 * Get all permanent dismissed notices
 		 *
 		 * This includes notices dismissed globally or per user.
@@ -720,77 +612,6 @@ if ( ! class_exists( 'WPBackitup_Admin_Notice' ) ) {
 					}
 				}
 			}
-		}
-
-
-		//
-		public function load_script(){
-			?>
-
-			<script>
-			jQuery(document).ready(function($) {
-				var now = function time(){
-			            	return Math.floor(new Date().getTime() / 1000);
-			            };
-
-				//Temporary hide on clicking the cross icon
-			    $( '.wpbackitup-notice.notice.is-dismissible' ).on('click', '.notice-dismiss', function ( event ) {
-			        event.preventDefault();
-			        var $this = $(this);
-			        if( 'undefined' == $this.parent().attr('id') ){
-			            return;
-			        }
-			        $.post( ajaxurl, {
-			            action: 'wpbackitup_dismiss_notice',
-			            url: ajaxurl,
-			            id: $this.parent().attr('id'),
-			            temp_dismiss: 1,
-			            updated_at: now
-			        });
-			        $('.wpbackitup-notice').remove();
-
-			    });
-
-			    //Permanent hide on clicking 'I already did'
-			    $( '.wpbackitup-notice.notice.is-dismissible' ).on('click', '#wpb-permanent-hide', function ( event ) {
-			        event.preventDefault();
-			        var $this = $(this);
-			        if( 'undefined' == $this.parent().attr('id') ){
-			            return;
-			        }
-			        $.post( ajaxurl, {
-			            action: 'wpbackitup_dismiss_notice',
-			            url: ajaxurl,
-			            id: $this.parent().parent().attr('id'),
-			            temp_dismiss: 0,
-			            updated_at: now
-			        });
-			        $('.wpbackitup-notice').remove();
-
-			    });
-
-			    //Temporary hide ajax
-			    $( '.wpbackitup-notice.notice.is-dismissible' ).on('click', '#wpb-temporary-hide', function ( event ) {
-			        event.preventDefault();
-			        var $this = $(this);
-			        if( 'undefined' == $this.parent().attr('id') ){
-			            return;
-			        }
-			        $.post( ajaxurl, {
-			            action: 'wpbackitup_dismiss_notice',
-			            url: ajaxurl,
-			            id: $this.parent().parent().attr('id'),
-			            temp_dismiss: 1,
-			            updated_at: now
-			        });
-
-			        $('.wpbackitup-notice').remove();
-
-			    });
-			});
-			</script>
-
-			<?php 
 		}
 
 	}

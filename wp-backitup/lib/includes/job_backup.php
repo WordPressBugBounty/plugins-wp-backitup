@@ -81,13 +81,13 @@ $status_array = array(
 
 if (! is_object ($current_job)){
 	WPBackItUp_Logger::log_error($events_logname,$process_id,'Current job not object:');
-	WPBackItUp_Logger::log_error($events_logname,$process_id,var_export($current_job));
+	WPBackItUp_Logger::log_error( $events_logname, $process_id, WPBackItUp_DataAccess::job_log_summary( $current_job ) ); // Never the job meta (089).
 	return false;
 }
 
 if (! is_object ($current_task)){
 	WPBackItUp_Logger::log_error($events_logname,$process_id,'Current task not object');
-	WPBackItUp_Logger::log_error($events_logname,$process_id,var_export($current_task));
+	WPBackItUp_Logger::log_error( $events_logname, $process_id, var_export( $current_task, true ) );
 	return false;
 }
 
@@ -105,7 +105,8 @@ $backup_logname =  sprintf('JobLog_%s',$current_job->getJobName());
 $log_function='job_backup::'.$current_task->getTaskName();
 
 global $wp_backup;
-$wp_backup = new WPBackItUp_Backup($backup_logname,$backup_name,$WPBackitup->backup_type);
+// A job queued before 2.2.0 has no folder_secret and keeps the old TMP_<job name> path (IR-04 A).
+$wp_backup = new WPBackItUp_Backup( $backup_logname, $backup_name, $WPBackitup->backup_type, (string) $current_job->getJobMetaValue( 'folder_secret', '' ) ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.VariableNotSnakeCase -- the plugin's existing global.
 
 
 //*************************//
@@ -125,9 +126,9 @@ if (WPBackItUp_Job::ERROR==$current_task->getStatus()){
 	//Check for error type
 	switch ($current_task->getTaskName()) {
 		case "task_preparing":
-			set_status('preparing',$active,true);
-			write_fatal_error_status('2101');
-			end_backup(2101, false);
+			wpbackitup_set_status('preparing',$active,true);
+			wpbackitup_write_fatal_error_status('2101');
+			wpbackitup_end_backup(2101, false);
 			break;
 
 		case "task_inventory_database":
@@ -135,72 +136,72 @@ if (WPBackItUp_Job::ERROR==$current_task->getStatus()){
 		case "task_inventory_themes":
 		case "task_inventory_uploads":
 		case "task_inventory_others":
-			set_status('create_inventory',$active,true);
-			write_fatal_error_status('2127');
-			end_backup(2127, false);
+			wpbackitup_set_status('create_inventory',$active,true);
+			wpbackitup_write_fatal_error_status('2127');
+			wpbackitup_end_backup(2127, false);
 	case "task_backup_siteinfo":
-			set_status( 'create_inventory', $active, true );
-			write_fatal_error_status( '2105' );
-			end_backup( 2105, false );
+			wpbackitup_set_status( 'create_inventory', $active, true );
+			wpbackitup_write_fatal_error_status( '2105' );
+			wpbackitup_end_backup( 2105, false );
 			break;
 
 		case "task_export_db":
-			set_status( 'exportdb', $active, true );
-			write_fatal_error_status( '2104' );
-			end_backup( 2104, false );
+			wpbackitup_set_status( 'exportdb', $active, true );
+			wpbackitup_write_fatal_error_status( '2104' );
+			wpbackitup_end_backup( 2104, false );
 			break;
 
 		case "task_backup_db":
-			set_status( 'backupdb', $active, true );
-			write_fatal_error_status( '2135' );
-			end_backup( 2135, false );
+			wpbackitup_set_status( 'backupdb', $active, true );
+			wpbackitup_write_fatal_error_status( '2135' );
+			wpbackitup_end_backup( 2135, false );
 			break;
 
 		case "task_backup_themes":
-			set_status( 'backup_themes', $active, true );
-			write_fatal_error_status( '2120' );
-			end_backup( 2120, false );
+			wpbackitup_set_status( 'backup_themes', $active, true );
+			wpbackitup_write_fatal_error_status( '2120' );
+			wpbackitup_end_backup( 2120, false );
 			break;
 
 		case "task_backup_plugins":
-			set_status( 'backup_plugins', $active, true );
-			write_fatal_error_status( '2121' );
-			end_backup( 2121, false );
+			wpbackitup_set_status( 'backup_plugins', $active, true );
+			wpbackitup_write_fatal_error_status( '2121' );
+			wpbackitup_end_backup( 2121, false );
 			break;
 
 		case "task_backup_uploads":
-			set_status( 'backup_uploads', $active, true );
-			write_fatal_error_status( '2122' );
-			end_backup( 2122, false );
+			wpbackitup_set_status( 'backup_uploads', $active, true );
+			wpbackitup_write_fatal_error_status( '2122' );
+			wpbackitup_end_backup( 2122, false );
 			break;
 
 		case "task_backup_other":
-			set_status( 'backup_other', $active, true );
-			write_fatal_error_status( '2123' );
-			end_backup( 2123, false );
+			wpbackitup_set_status( 'backup_other', $active, true );
+			wpbackitup_write_fatal_error_status( '2123' );
+			wpbackitup_end_backup( 2123, false );
 			break;
 
 		case "task_validate_backup":
-			set_status( 'validate_backup', $active, true );
-			write_fatal_error_status( '2126' );
-			end_backup( 2126, false );
+			wpbackitup_set_status( 'validate_backup', $active, true );
+			wpbackitup_write_fatal_error_status( '2126' );
+			wpbackitup_end_backup( 2126, false );
 			break;
 
 		case "task_encrypt_files":
-			set_status( 'encrypt', $active, true );
-			write_fatal_error_status( '2130' );
-			end_backup( 2130, false );
+			wpbackitup_set_status( 'encrypt', $active, true );
+			wpbackitup_write_fatal_error_status( '2130' );
+			wpbackitup_end_backup( 2130, false );
 			break;
 
 		case "task_finalize_backup":
-			set_status( 'finalize_backup', $active, true );
-			write_fatal_error_status( '2109' );
-			end_backup( 2109, false );
+			wpbackitup_set_status( 'finalize_backup', $active, true );
+			wpbackitup_write_fatal_error_status( '2109' );
+			wpbackitup_end_backup( 2109, false );
 			break;
 
 		default:
-			write_warning_status( '2999' );
-			end_backup( 2999, false );
+			wpbackitup_write_warning_status( '2999' );
+			wpbackitup_end_backup( 2999, false );
 			break;
 	}
 
@@ -222,17 +223,17 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($backup_logname,'**BEGIN CLEANUP**');
 
 	//Cleanup & Validate the backup folded is ready
-	write_response_processing("preparing for backup");
-	set_status('preparing',$active,true);
+	wpbackitup_write_response_processing("preparing for backup");
+	wpbackitup_set_status('preparing',$active,true);
 
-	write_response_processing("Cleanup before backup");
+	wpbackitup_write_response_processing("Cleanup before backup");
 
 	//*** Check Dependencies ***
 	if ( ! WPBackItUp_Zip::zip_utility_exists()) {
 		WPBackItUp_Logger::log_error($backup_logname,$log_function,'Zip Util does not exist.' );
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,125);
-		write_fatal_error_status( '125' );
-		end_backup( 125, false );
+		wpbackitup_write_fatal_error_status( '125' );
+		wpbackitup_end_backup( 125, false );
 		return false;
 	}
 
@@ -243,8 +244,8 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	if (! $wp_backup->backup_root_folder_exists() ){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,101);
 
-	    write_fatal_error_status('101');
-	    end_backup(101, false);
+	    wpbackitup_write_fatal_error_status('101');
+	    wpbackitup_end_backup(101, false);
 		return false;
 	}
 
@@ -252,8 +253,8 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	if (! $wp_backup->create_current_backup_folder()){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,101);
 
-	    write_fatal_error_status('101');
-	    end_backup(101, false);
+	    wpbackitup_write_fatal_error_status('101');
+	    wpbackitup_end_backup(101, false);
 		return false;
 	}
 
@@ -261,12 +262,12 @@ if ('task_preparing'==$current_task->getTaskName()) {
 	if (! $wp_backup->backup_folder_exists()){
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,102);
 
-	    write_fatal_error_status('102');
-	    end_backup(102,false);
+	    wpbackitup_write_fatal_error_status('102');
+	    wpbackitup_end_backup(102,false);
 		return false;
 	}
 
-	set_status('preparing',$complete,false);
+	wpbackitup_set_status('preparing',$complete,false);
 	$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 
 	WPBackItUp_Logger::log($backup_logname,'**END CLEANUP**');
@@ -276,8 +277,8 @@ if ('task_preparing'==$current_task->getTaskName()) {
 if ('task_inventory_database'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log( $backup_logname, '**INVENTORY DATABASE**' );
 
-	write_response_processing( "Create inventory" );
-	set_status( 'create_inventory', $active, true );
+	wpbackitup_write_response_processing( "Create inventory" );
+	wpbackitup_set_status( 'create_inventory', $active, true );
 
 	// Exclude wp backitup job tables from backup
 	$wpb_job_tables = WPBackItUp_DataAccess::get_excluded_jobs_tables();
@@ -296,8 +297,8 @@ if ('task_inventory_database'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_error( $backup_logname, $log_function, 'Database Inventory Error.' );
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,127);
 
-		write_fatal_error_status( '127' );
-		end_backup( 127, false );
+		wpbackitup_write_fatal_error_status( '127' );
+		wpbackitup_end_backup( 127, false );
 
 		return false;
 	};
@@ -315,8 +316,8 @@ if ('task_inventory_database'==$current_task->getTaskName()) {
 if ('task_inventory_plugins'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log( $backup_logname, '**INVENTORY PLUGINS**' );
 
-	write_response_processing( "Create inventory" );
-	set_status( 'create_inventory', $active, true );
+	wpbackitup_write_response_processing( "Create inventory" );
+	wpbackitup_set_status( 'create_inventory', $active, true );
 
 	$global_exclude = explode(',', WPBACKITUP__BACKUP_GLOBAL_IGNORE_LIST);
 	// Getting user filter
@@ -340,8 +341,8 @@ if ('task_inventory_plugins'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_error( $backup_logname, $log_function, 'Plugins Inventory Error.' );
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,127);
 
-		write_fatal_error_status( '127' );
-		end_backup( 127, false );
+		wpbackitup_write_fatal_error_status( '127' );
+		wpbackitup_end_backup( 127, false );
 
 		return false;
 	};
@@ -380,8 +381,8 @@ if ('task_inventory_themes'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_error($backup_logname,$log_function,'Themes Inventory Error.');
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,127);
 
-		write_fatal_error_status('127');
-		end_backup(127,false);
+		wpbackitup_write_fatal_error_status('127');
+		wpbackitup_end_backup(127,false);
 		return false;
 	};
 
@@ -427,8 +428,8 @@ if ('task_inventory_uploads'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_error($backup_logname,$log_function,'Uploads Inventory Error.');
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,127);
 
-		write_fatal_error_status('127');
-		end_backup(127,false);
+		wpbackitup_write_fatal_error_status('127');
+		wpbackitup_end_backup(127,false);
 		return false;
 	};
 
@@ -479,8 +480,8 @@ if ('task_inventory_others'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_error($backup_logname,$log_function,'Other Inventory Error.');
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,127);
 
-		write_fatal_error_status('127');
-		end_backup(127,false);
+		wpbackitup_write_fatal_error_status('127');
+		wpbackitup_end_backup(127,false);
 		return false;
 	};
 
@@ -511,7 +512,7 @@ if ('task_backup_siteinfo'==$current_task->getTaskName()) {
 		copy($wpconfig_path, $source_site_data_root.'wp-config.config');
 
 		//when task is done then update the task as completed
-		set_status( 'create_inventory', $complete, false );
+		wpbackitup_set_status( 'create_inventory', $complete, false );
 		$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 
 		WPBackItUp_Logger::log($backup_logname,'**END SITE INFO**' );
@@ -519,8 +520,8 @@ if ('task_backup_siteinfo'==$current_task->getTaskName()) {
 	} else {
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,105);
 
-		write_fatal_error_status( '105' );
-		end_backup( 105, false );
+		wpbackitup_write_fatal_error_status( '105' );
+		wpbackitup_end_backup( 105, false );
 		return false;
 	}
 
@@ -531,8 +532,8 @@ if ('task_backup_siteinfo'==$current_task->getTaskName()) {
 //Backup the database
 if ('task_export_db'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($backup_logname,'**BEGIN DATABASE EXPORT**');
-	write_response_processing( "Create database export" );
-	set_status( 'exportdb', $active, true );
+	wpbackitup_write_response_processing( "Create database export" );
+	wpbackitup_set_status( 'exportdb', $active, true );
 
 	$db_mysqldump_path = $current_task->getTaskMetaValue('db_mysqldump_path',false);
 
@@ -547,8 +548,8 @@ if ('task_export_db'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log_info($backup_logname,$log_function,'Database Export Items remaining:' .var_export($tables_remaining_count,true));
 	if (false===$tables_remaining_count) {
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,104);
-		write_fatal_error_status( '104' );
-		end_backup( 104, false );
+		wpbackitup_write_fatal_error_status( '104' );
+		wpbackitup_end_backup( 104, false );
 		return false;
 	}else{
 		$current_task->setTaskMetaValue('db_mysqldump_path',$db_mysqldump_path);
@@ -577,7 +578,7 @@ if ('task_merge_sql'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($backup_logname,'**BEGIN SQL MERGE**');
 
 	if (true===$WPBackitup->single_file_db()){
-        write_response_processing( "Create single SQL File" );
+        wpbackitup_write_response_processing( "Create single SQL File" );
 
         // merged sql files to path.
         $toFile_path = sprintf( '%s/%s.db',$wp_backup->getBackupProjectPath(),$backup_name);
@@ -601,7 +602,7 @@ if ('task_merge_sql'==$current_task->getTaskName()) {
                 //COMPLETE
                 WPBackItUp_Logger::log_info($backup_logname,$log_function,'Complete - Merged all SQL files');
 
-                set_status( 'exportdb', $complete, false );
+                wpbackitup_set_status( 'exportdb', $complete, false );
                 $current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
                 WPBackItUp_Logger::log($backup_logname,'**END SQL MERGE**');
             }
@@ -610,7 +611,7 @@ if ('task_merge_sql'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_info($backup_logname,$log_function,'SQL Merge option off.');
 
 		// Need set task as complete if merge option off.
-        set_status( 'exportdb', $complete, false );
+        wpbackitup_set_status( 'exportdb', $complete, false );
         $current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
         WPBackItUp_Logger::log($backup_logname,'**END SQL MERGE**');
 	}
@@ -624,8 +625,8 @@ if ('task_merge_sql'==$current_task->getTaskName()) {
 //Extract the site info
 if ('task_backup_db'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($backup_logname,'**BACKUP DATABASE**' );
-	write_response_processing( "Backup Database" );
-	set_status( 'backupdb', $active, true );
+	wpbackitup_write_response_processing( "Backup Database" );
+	wpbackitup_set_status( 'backupdb', $active, true );
 
 		$file_system = new WPBackItUp_FileSystem($backup_logname);
 
@@ -662,8 +663,8 @@ if ('task_backup_db'==$current_task->getTaskName()) {
 
 		if ( $site_data_remaining_count === false ) {
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR, 135);
-			write_fatal_error_status( '135' );
-			end_backup( 135, false );
+			wpbackitup_write_fatal_error_status( '135' );
+			wpbackitup_end_backup( 135, false );
 			return false;
 		} else {
 			if ($site_data_remaining_count>0){
@@ -693,7 +694,7 @@ if ('task_backup_db'==$current_task->getTaskName()) {
 				//get rid of the SQL and sitedata file - will check again at end in cleanup
 				$wp_backup->cleanup_current_backup_async('txt|sql|db|config|crypt');
 
-				set_status( 'backupdb', $complete, false );
+				wpbackitup_set_status( 'backupdb', $complete, false );
 				$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 
 				WPBackItUp_Logger::log($backup_logname,'**END SITE INFO**' );
@@ -707,8 +708,8 @@ if ('task_backup_db'==$current_task->getTaskName()) {
 //Backup the themes
 if ('task_backup_themes'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($backup_logname,'**BACKUP THEMES TASK**' );
-	write_response_processing( "Backup themes " );
-	set_status( 'backup_themes', $active, true );
+	wpbackitup_write_response_processing( "Backup themes " );
+	wpbackitup_set_status( 'backup_themes', $active, true );
 
 	$themes_remaining_files_count = $wp_backup->backup_files($current_job->getJobId(),WPBACKITUP__THEMES_ROOT_PATH,WPBackItUp_Job_Item::THEMES);
 	WPBackItUp_Logger::log_info($backup_logname,$log_function,'Themes remaining:' .$themes_remaining_files_count);
@@ -716,8 +717,8 @@ if ('task_backup_themes'==$current_task->getTaskName()) {
 		//ERROR
 		WPBackItUp_Logger::log_error($backup_logname,$log_function,'Error backing up themes.');
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,120);
-		write_fatal_error_status( '120' );
-		end_backup( 120, false );
+		wpbackitup_write_fatal_error_status( '120' );
+		wpbackitup_end_backup( 120, false );
 		return false;
 	}else{
 		if ($themes_remaining_files_count>0){
@@ -728,7 +729,7 @@ if ('task_backup_themes'==$current_task->getTaskName()) {
 			//COMPLETE
 			WPBackItUp_Logger::log_info($backup_logname,$log_function,'Complete - All themes backed up.');
 
-			set_status( 'backup_themes', $complete, false );
+			wpbackitup_set_status( 'backup_themes', $complete, false );
 			$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 			WPBackItUp_Logger::log($backup_logname,'**END BACKUP THEMES TASK**');
 		}
@@ -741,8 +742,8 @@ if ('task_backup_themes'==$current_task->getTaskName()) {
 //Backup the plugins
 if ('task_backup_plugins'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($backup_logname,'**BACKUP PLUGINS TASK**' );
-	write_response_processing( "Backup plugins " );
-	set_status( 'backup_plugins', $active, true );
+	wpbackitup_write_response_processing( "Backup plugins " );
+	wpbackitup_set_status( 'backup_plugins', $active, true );
 
 	$plugins_remaining_files_count = $wp_backup->backup_files($current_job->getJobId(),WPBACKITUP__PLUGINS_ROOT_PATH,WPBackItUp_Job_Item::PLUGINS);
 	WPBackItUp_Logger::log_info($backup_logname,$log_function,'Plugins remaining:' .$plugins_remaining_files_count);
@@ -751,8 +752,8 @@ if ('task_backup_plugins'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_error($backup_logname,$log_function,'Error backing up plugins.');
 
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,121);
-		write_fatal_error_status( '121' );
-		end_backup( 121, false );
+		wpbackitup_write_fatal_error_status( '121' );
+		wpbackitup_end_backup( 121, false );
 		return false;
 	} else {
 		if ($plugins_remaining_files_count>0){
@@ -762,7 +763,7 @@ if ('task_backup_plugins'==$current_task->getTaskName()) {
 		} else{
 			//COMPLETE
 			WPBackItUp_Logger::log_info($backup_logname,$log_function,'Complete - All plugins backed up.');
-			set_status( 'backup_plugins', $complete, false );
+			wpbackitup_set_status( 'backup_plugins', $complete, false );
 			$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 			WPBackItUp_Logger::log($backup_logname,'**END BACKUP PLUGINS TASK**');
 		}
@@ -774,8 +775,8 @@ if ('task_backup_plugins'==$current_task->getTaskName()) {
 //Backup the uploads
 if ('task_backup_uploads'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($backup_logname,'**BACKUP UPLOADS TASK**' );
-	write_response_processing( "Backup uploads " );
-	set_status( 'backup_uploads', $active, true );
+	wpbackitup_write_response_processing( "Backup uploads " );
+	wpbackitup_set_status( 'backup_uploads', $active, true );
 
 	$upload_array        = wp_upload_dir();
 	$source_uploads_root = $upload_array['basedir'];
@@ -788,8 +789,8 @@ if ('task_backup_uploads'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_error($backup_logname,$log_function,'Error backing up uploads.' );
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,122);
 
-		write_fatal_error_status( '122' );
-		end_backup( 122, false );
+		wpbackitup_write_fatal_error_status( '122' );
+		wpbackitup_end_backup( 122, false );
 		return false;
 	} else {
 		if ( $uploads_remaining_files_count > 0 ) {
@@ -800,7 +801,7 @@ if ('task_backup_uploads'==$current_task->getTaskName()) {
 		} else {
 			//COMPLETE
 			WPBackItUp_Logger::log_info($backup_logname,$log_function,'All uploads backed up.' );
-			set_status( 'backup_uploads', $complete, false );
+			wpbackitup_set_status( 'backup_uploads', $complete, false );
 			$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 			WPBackItUp_Logger::log($backup_logname,'**END BACKUP UPLOADS TASK**' );
 		}
@@ -812,8 +813,8 @@ if ('task_backup_uploads'==$current_task->getTaskName()) {
 //Backup all the other content in the wp-content root
 if ('task_backup_other'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($backup_logname,'**BACKUP OTHER TASK**' );
-	write_response_processing( "Backup other files " );
-	set_status( 'backup_other', $active, true );
+	wpbackitup_write_response_processing( "Backup other files " );
+	wpbackitup_set_status( 'backup_other', $active, true );
 
 	$others_remaining_files_count = $wp_backup->backup_files($current_job->getJobId(),WPBACKITUP__CONTENT_PATH,WPBackItUp_Job_Item::OTHERS);
 	WPBackItUp_Logger::log_info($backup_logname,$log_function,'Others remaining:' .$others_remaining_files_count);
@@ -822,8 +823,8 @@ if ('task_backup_other'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_error($backup_logname,$log_function,'Error backing up others.' );
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,123);
 
-		write_fatal_error_status( '123' );
-		end_backup( 123, false );
+		wpbackitup_write_fatal_error_status( '123' );
+		wpbackitup_end_backup( 123, false );
 		return false;
 	} else {
 		if ( $others_remaining_files_count > 0 ) {
@@ -834,7 +835,7 @@ if ('task_backup_other'==$current_task->getTaskName()) {
 			//COMPLETE
 			WPBackItUp_Logger::log_info($backup_logname,$log_function,'All others backed up.' );
 
-			set_status( 'backup_other', $complete, false );
+			wpbackitup_set_status( 'backup_other', $complete, false );
 			$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 			WPBackItUp_Logger::log($backup_logname,'**END BACKUP OTHER TASK**' );
 		}
@@ -850,8 +851,8 @@ if ('task_validate_backup'==$current_task->getTaskName()) {
 	//Validate the content if logging is on
 	WPBackItUp_Logger::log($backup_logname,'**VALIDATE CONTENT**');
 
-	write_response_processing( "Validating Backup " );
-	set_status( 'validate_backup', $active, true );
+	wpbackitup_write_response_processing( "Validating Backup " );
+	wpbackitup_set_status( 'validate_backup', $active, true );
 
 	$set_validate_backup_error = false;
 	$set_validate_backup_job_queue = true;
@@ -939,13 +940,13 @@ if ('task_validate_backup'==$current_task->getTaskName()) {
 		WPBackItUp_Logger::log_error($backup_logname,$log_function,'Content Validation ERROR.' );
 		$current_task->setStatus(WPBackItUp_Job_Task::ERROR,126);
 
-		write_fatal_error_status( '126' );
-		end_backup( 123, false );
+		wpbackitup_write_fatal_error_status( '126' );
+		wpbackitup_end_backup( 123, false );
 		return false;
 	} elseif($set_validate_backup_job_queue === false) {
 
 		//set backup status to success
-		set_status( 'validate_backup', $complete, false );
+		wpbackitup_set_status( 'validate_backup', $complete, false );
 		$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 
 		WPBackItUp_Logger::log_info($backup_logname,$log_function,'All Content Validated Successfully!' );
@@ -963,8 +964,8 @@ if ('task_validate_backup'==$current_task->getTaskName()) {
 if ('task_create_manifest'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log( $backup_logname, '**CREATE BACKUP MANIFEST**' );
 
-	write_response_processing( "Create Backup Manifest" );
-	set_status( 'validate_backup', $active, true );
+	wpbackitup_write_response_processing( "Create Backup Manifest" );
+	wpbackitup_set_status( 'validate_backup', $active, true );
 
 	WPBackItUp_Logger::log_info( $backup_logname, $log_function, 'Create Backup Set? ' . var_export( $WPBackitup->single_file_backupset(), true ) );
 
@@ -972,13 +973,13 @@ if ('task_create_manifest'==$current_task->getTaskName()) {
 	if ( ! $wp_backup->create_backup_manifest() ) {
 		$current_task->setStatus( WPBackItUp_Job_Task::ERROR, 109 );
 
-		write_fatal_error_status( '109' );
-		end_backup( 109, false );
+		wpbackitup_write_fatal_error_status( '109' );
+		wpbackitup_end_backup( 109, false );
 
 		return false;
 	}
 
-	set_status( 'validate_backup', $complete, false );
+	wpbackitup_set_status( 'validate_backup', $complete, false );
 	$current_task->setStatus( WPBackItUp_Job_Task::COMPLETE );
 
 	return;
@@ -990,8 +991,8 @@ if ('task_create_manifest'==$current_task->getTaskName()) {
 if ('task_encrypt_files'==$current_task->getTaskName()) {
 
 	WPBackItUp_Logger::log($backup_logname,'**ENCRYPT SENSITIVE FILES**');
-	write_response_processing( "Encrypt Sensitive Files" );
-	set_status( 'encrypt', $active, true );
+	wpbackitup_write_response_processing( "Encrypt Sensitive Files" );
+	wpbackitup_set_status( 'encrypt', $active, true );
 
 	if (true===$WPBackitup->encrypt_files()){
 
@@ -1002,8 +1003,8 @@ if ('task_encrypt_files'==$current_task->getTaskName()) {
 
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,130);
 
-			write_fatal_error_status( '130' );
-			end_backup( 130, false );
+			wpbackitup_write_fatal_error_status( '130' );
+			wpbackitup_end_backup( 130, false );
 			return false;
 		}
 
@@ -1025,18 +1026,18 @@ if ('task_encrypt_files'==$current_task->getTaskName()) {
 
 			$current_task->setStatus(WPBackItUp_Job_Task::ERROR,130);
 
-			write_fatal_error_status( '130' );
-			end_backup( 130, false );
+			wpbackitup_write_fatal_error_status( '130' );
+			wpbackitup_end_backup( 130, false );
 			return false;
 
 		};
 
 	} else{
-		set_status( 'finalize_backup', $active, true );  //start the spinner
+		wpbackitup_set_status( 'finalize_backup', $active, true );  //start the spinner
 		WPBackItUp_Logger::log_info($backup_logname,$log_function,'Encryption option off.');
 	}
 
-	set_status( 'encrypt', $complete, false );
+	wpbackitup_set_status( 'encrypt', $complete, false );
 	$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 	WPBackItUp_Logger::log($backup_logname,'**END ENCRYPT SENSITIVE FILES**');
 
@@ -1051,8 +1052,8 @@ if ('task_encrypt_files'==$current_task->getTaskName()) {
 if ('task_create_backupset'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($backup_logname,'**CREATE BACKUP SET**' );
 
-	write_response_processing( "Create Backup Set" );
-	set_status( 'finalize_backup', $active, true );
+	wpbackitup_write_response_processing( "Create Backup Set" );
+	wpbackitup_set_status( 'finalize_backup', $active, true );
 
 	WPBackItUp_Logger::log_info($backup_logname,$log_function,'Create Backup Set? '.var_export($WPBackitup->single_file_backupset(),true));
 	if (false===$WPBackitup->single_file_backupset()){
@@ -1141,8 +1142,8 @@ if ('task_create_backupset'==$current_task->getTaskName()) {
 if ('task_finalize_backup'==$current_task->getTaskName()) {
 	WPBackItUp_Logger::log($backup_logname,'**FINALIZE BACKUP**' );
 
-	write_response_processing( "Compress Backup " );
-	set_status( 'finalize_backup', $active, true );	
+	wpbackitup_write_response_processing( "Compress Backup " );
+	wpbackitup_set_status( 'finalize_backup', $active, true );	
 
 	//Rename backup folder
 	if ( ! $wp_backup->rename_backup_folder()) {
@@ -1151,12 +1152,12 @@ if ('task_finalize_backup'==$current_task->getTaskName()) {
 		//cleanup the manifest and sql files from root
 		if ( ! $wp_backup->cleanup_current_backup_async('txt|sql|db|config')) {
 			//Warning - no need to error job
-			write_warning_status( '106' );
+			wpbackitup_write_warning_status( '106' );
 			WPBackItUp_Logger::log_warning($backup_logname,$log_function,'Cleanup could not be dispatched.');
 		}
 
-		write_fatal_error_status( '109' );
-		end_backup( 109, false );
+		wpbackitup_write_fatal_error_status( '109' );
+		wpbackitup_end_backup( 109, false );
 		return false;
 	}
 
@@ -1169,7 +1170,7 @@ if ('task_finalize_backup'==$current_task->getTaskName()) {
 
 	$current_job->setJobMetaValue('backup_zip_files' , $zip_files ); //list of zip files
 
-	set_status( 'finalize_backup', $complete, false );
+	wpbackitup_set_status( 'finalize_backup', $complete, false );
 	$current_task->setStatus(WPBackItUp_Job_Task::COMPLETE);
 
 	WPBackItUp_Logger::log($backup_logname,'**END FINALIZE BACKUP**' );
@@ -1179,9 +1180,9 @@ if ('task_finalize_backup'==$current_task->getTaskName()) {
 	$WPBackitup->increment_successful_backup_count();
 
 	//cleanup the manifest and sql files from root
-	if (  $wp_backup->cleanup_current_backup_async('txt|sql|db|config')  ) {
+	if ( ! $wp_backup->cleanup_current_backup_async( 'txt|sql|db|config' ) ) {
 		//Warning - no need to error job
-		write_warning_status( '106' );
+		wpbackitup_write_warning_status( '106' );
 		WPBackItUp_Logger::log_warning($backup_logname,$log_function,'Cleanup could not be dispatched.');
 	}
 
@@ -1189,8 +1190,8 @@ if ('task_finalize_backup'==$current_task->getTaskName()) {
 	if ($current_job->is_job_complete()) {
 		//SUCCESS- End Job!
 		//write response file first to make sure it is there
-		write_response_file_success();
-		set_status_success();
+		wpbackitup_write_response_file_success();
+		wpbackitup_set_status_success();
 
 
 		//Remove supporting zip files if backup set successful
@@ -1210,7 +1211,7 @@ if ('task_finalize_backup'==$current_task->getTaskName()) {
 			WPBackItUp_Logger::log_warning($backup_logname,$log_function,'Error with queue safe sync job.');
 		}
 
-		end_backup( null, true );
+		wpbackitup_end_backup( null, true );
 		return true;
 	}else{
 		return;
@@ -1227,17 +1228,17 @@ $post_backup_task = sprintf("%s_%s",WPBACKITUP__NAMESPACE,$current_task->getTask
 //error_log('Run Task:'.$post_backup_task);
 
 //task will be updated in call
-do_action($post_backup_task,$current_job);
+do_action( $post_backup_task, $current_job ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- resolves to wp-backitup_<task> (WPBACKITUP__NAMESPACE); kept for compatibility, no Community or Premium code hooks it today (rename: Backlog).
 
 
 if ($current_job->is_job_complete()) {
 	//SUCCESS- End Job!
 
 	//write response file first to make sure it is there
-	write_response_file_success();
-	set_status_success();
+	wpbackitup_write_response_file_success();
+	wpbackitup_set_status_success();
 
-	end_backup( null, true );
+	wpbackitup_end_backup( null, true );
 	return true;
 }else{
 	//If not complete then post backup tasks available
@@ -1252,7 +1253,7 @@ exit();
 /*** Functions ***/
 /******************/
 
-function end_backup($err=null, $success=null){
+function wpbackitup_end_backup($err=null, $success=null){
     global $WPBackitup,$wp_backup,$backup_logname,$current_job;
 	WPBackItUp_Logger::log_info($backup_logname,__METHOD__,'Begin');
 
@@ -1262,7 +1263,7 @@ function end_backup($err=null, $success=null){
 		WPBackItUp_Admin_Bar::backup_error();
 		WPBackItUp_Logger::log_warning($backup_logname,__METHOD__,'Cleanup on backup error.');
 		//cleanup the manifest and sql files from root
-		if (  $wp_backup->cleanup_current_backup_async('txt|sql|db|config')  ) {
+		if ( ! $wp_backup->cleanup_current_backup_async( 'txt|sql|db|config' ) ) {
 			//Warning - no need to error job
 			WPBackItUp_Logger::log_warning($backup_logname,__METHOD__,'Cleanup on backup error could not be dispatched.');
 		}
@@ -1272,24 +1273,16 @@ function end_backup($err=null, $success=null){
 
 	$wp_backup->set_final_backup_path($current_job->getBackupFolderPath());
 
-	WPBackItUp_Logger::log_info($backup_logname,__METHOD__,'Zip up all the logs.');
-	//Zip up all the logs in the log folder
+	WPBackItUp_Logger::log_info( $backup_logname, __METHOD__, 'Zip up the recent logs.' );
+	// Same selection as the Support zip (2.2.0 cut-off, 7 days, 25 MB cap; IR-06). No debug.log
+	// tail: this zip is automatic, emailed and kept in the backup folder (only the Support form adds one).
 	$logs_path = WPBACKITUP__PLUGIN_PATH .'logs';
-	$zip_file_path = $wp_backup->getBackupProjectPath() .'logs_' .$current_job->getJobId() . '.zip';
-
-	//copy WP debug file
-	$wpdebug_file_path = WPBACKITUP__CONTENT_PATH . '/debug.log';
-	WPBackItUp_Logger::log_info($backup_logname,__METHOD__,'Save WP Debug: ' .$wpdebug_file_path);
-	if (file_exists($wpdebug_file_path)) {
-		$debug_log = sprintf('%s/wpdebug_%s.log',$logs_path,$current_job->getJobId());
-		copy( $wpdebug_file_path, $debug_log );
-		WPBackItUp_Logger::log_info($backup_logname,__METHOD__,'WP Debug file saved: ' .$debug_log);
-	}else{
-		WPBackItUp_Logger::log_info($backup_logname,__METHOD__,'NO WP Debug file: ' .$wpdebug_file_path);
-	}
+	// Inside the backup folder: the final path has no trailing slash (was written beside the folder).
+	// Random part as in the Support zip (F2-1): the name doesn't follow from the folder name (IR-06, IR-04 9.4).
+	$zip_file_path = trailingslashit( $wp_backup->getBackupProjectPath() ) . 'logs_' . $current_job->getJobId() . '_' . wp_generate_password( 16, false, false ) . '.zip';
 
 	$zip = new WPBackItUp_Zip($backup_logname,$zip_file_path);
-	$zip->zip_log_files_in_folder($logs_path,$current_job->getJobId());
+	$zip->zip_log_files_filtered( WPBackitup_Admin::support_log_files( $logs_path ), $current_job->getJobId() );
 	$zip->close();
 
 	WPBackItUp_Backup::end(); //Release the lock
@@ -1316,13 +1309,13 @@ function end_backup($err=null, $success=null){
 	//Send Notification email
 	WPBackItUp_Logger::log_info($backup_logname,__METHOD__,'Send Email notification');
 	$logs_attachment = array( $zip_file_path  );
-	send_backup_notification_email($err, $success,$logs_attachment);
+	wpbackitup_send_backup_notification_email($err, $success,$logs_attachment);
 
     $logFileName = WPBackItUp_Logger::getLogFileName($backup_logname);
     $logFilePath = WPBackItUp_Logger::getLogFilePath($backup_logname);
 
     //COPY the log if it exists
-    $newlogFilePath = $wp_backup->getBackupProjectPath() .$logFileName;
+	$newlogFilePath = trailingslashit( $wp_backup->getBackupProjectPath() ) . $logFileName;
     if (null!=$success && file_exists($logFilePath)){
 	    copy($logFilePath,$newlogFilePath);
     }
@@ -1331,7 +1324,7 @@ function end_backup($err=null, $success=null){
     echo('Backup has completed');
 }
 
-function send_backup_notification_email($err, $success,$logs=array()) {
+function wpbackitup_send_backup_notification_email($err, $success,$logs=array()) {
 	global $WPBackitup, $wp_backup, $backup_logname,$status_array,$current_job;
 	WPBackItUp_Logger::log_info($backup_logname,__METHOD__,'Begin');
 
@@ -1344,13 +1337,9 @@ function send_backup_notification_email($err, $success,$logs=array()) {
     $processing_minutes = round($seconds / 60);
     $processing_seconds = $seconds % 60;
 
-	$site_id = WPBackitup_Settings::get_site_id();
-	$footer = sprintf('<img src="https://www.google-analytics.com/collect?v=1&t=event&tid=UA-41130863-2&cid=%s',$site_id);
-	$footer .='&ec=email&ea=open&el=backup_notification&dp=%2Femail%2Fplugin&dt=backup%20notification" />' ;
-
     $message="";
-	$message.="<p><img alt='WPBackItUp Logo' src='http://cdn.wpbackitup.com/images/wpbackitup_logo.png' />&nbsp; &nbsp;<strong style='color:#005d8b; font-family:cambria,georgia,serif; font-size:14px; font-style:normal; font-weight:bold'>The Simplest Way to Backup Your WordPress Site</strong></p><br><br>";
-	$domain = parse_url( get_home_url(), PHP_URL_HOST );
+	$message .= "<p><img alt='WPBackItUp Logo' width='129' height='67' src='" . esc_url( WPBACKITUP__PLUGIN_URL . 'images/wpbackitup-logo-small.png' ) . "' />&nbsp; &nbsp;<strong style='color:#005d8b; font-family:cambria,georgia,serif; font-size:14px; font-style:normal; font-weight:bold'>The Simplest Way to Backup Your WordPress Site</strong></p><br><br>";
+	$domain   = wp_parse_url( get_home_url(), PHP_URL_HOST );
 
 	if($success)
 	{
@@ -1359,19 +1348,22 @@ function send_backup_notification_email($err, $success,$logs=array()) {
 			$logs=array();
 		}
 
-        $subject = sprintf(__('%s - Backup completed successfully.', 'wp-backitup'), $domain);
+		/* translators: %s: site domain */
+		$subject  = sprintf( __( '%s - Backup completed successfully.', 'wp-backitup' ), $domain );
         $message .= '<b>' . __('Your backup completed successfully.', 'wp-backitup') . '</b><br/><br/>';
 
     } else  {
-        $subject = sprintf(__('%s - Backup did not complete successfully.', 'wp-backitup'),$domain);
+		/* translators: %s: site domain */
+		$subject  = sprintf( __( '%s - Backup did not complete successfully.', 'wp-backitup' ), $domain );
         $message .= '<b>' . __('Your backup did not complete successfully.', 'wp-backitup') . '</b><br/><br/>';
     }
 
 
-	$local_start_datetime = get_date_from_gmt(date( 'Y-m-d H:i:s',$start_timestamp));
-	$local_end_datetime = get_date_from_gmt(date( 'Y-m-d H:i:s',$end_timestamp));
+	$local_start_datetime = get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $start_timestamp ) );
+	$local_end_datetime   = get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $end_timestamp ) );
 
-	$message .= sprintf(__('WordPress Site: <a href="%s" target="_blank"> %s </a><br/>', 'wp-backitup'), home_url(), $domain);
+	/* translators: 1: site URL, 2: site domain */
+	$message .= sprintf( __( 'WordPress Site: <a href="%1$s" target="_blank"> %2$s </a><br/>', 'wp-backitup' ), home_url(), $domain );
     $message .= __('Backup date:', 'wp-backitup') . ' ' . $local_start_datetime . '<br/>';
 	$message .= __('Number of backups completed with WPBackItUp:', 'wp-backitup') . ' ' . $WPBackitup->backup_count() . '<br/>';
 
@@ -1383,15 +1375,14 @@ function send_backup_notification_email($err, $success,$logs=array()) {
 	if(! $success) {
 		//Error occurred
         $message .= '<br/>';
-        $message .= 'Errors:<br/>' . get_error_message($err);
+        $message .= 'Errors:<br/>' . wpbackitup_get_error_message($err);
 	}
 
     $term='success';
     if(!$success)$term='error';
-      $message .='<br/><br/>' . sprintf(__('Checkout %s for info about WPBackItUp and our other products.', 'wp-backitup'), WPBackItUp_Utility::get_anchor_with_utm('www.wpbackitup.com', '', 'notification+email', $term) ) . '<br/>';
+	/* translators: %s: link to www.wpbackitup.com */
+	$message .= '<br/><br/>' . sprintf( __( 'Checkout %s for info about WPBackItUp and our other products.', 'wp-backitup' ), WPBackItUp_Utility::get_anchor_with_utm( 'www.wpbackitup.com', '', 'notification+email', $term ) ) . '<br/>';
 
-
-	$message.=$footer;
 
 	$notification_email = $WPBackitup->get_option('notification_email');
 	if($notification_email)
@@ -1400,7 +1391,7 @@ function send_backup_notification_email($err, $success,$logs=array()) {
 	WPBackItUp_Logger::log_info($backup_logname,__METHOD__,'End');
 }
 
-function write_fatal_error_status($status_code) {
+function wpbackitup_write_fatal_error_status($status_code) {
 	global $status_array,$active,$failure;
 	
 	//Find the active status and set to failure
@@ -1410,11 +1401,11 @@ function write_fatal_error_status($status_code) {
 		}
 	}
 
-	write_status();
-	write_response_file_error($status_code);
+	wpbackitup_write_status();
+	wpbackitup_write_response_file_error($status_code);
 }
 
-function write_warning_status($status_code) {
+function wpbackitup_write_warning_status($status_code) {
 	global $status_array,$active,$warning;
 
 	//Find the active status and set to failure
@@ -1424,7 +1415,7 @@ function write_warning_status($status_code) {
 		}
 	}
 
-	write_status();
+	wpbackitup_write_status();
 }
 
 //function write_warning_status($status_code) {
@@ -1435,18 +1426,18 @@ function write_warning_status($status_code) {
 //	write_status();
 //}
 
-function write_status() {
+function wpbackitup_write_status() {
 	global $status_array;
-	$fh=getStatusLog();
+	$fh=wpbackitup_getStatusLog();
 
 	foreach ($status_array as $key => $value) {
-		fwrite($fh, '<div class="' . $key . '">' . $value .'</div>');		
+		fwrite($fh, '<div class="' . $key . '">' . $value .'</div>'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- writes the job status file during the background backup.
 	}
 
-	fclose($fh);
+	fclose($fh); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the status file.
 }
 
-function set_status($process,$status,$flush){
+function wpbackitup_set_status($process,$status,$flush){
 	global $status_array,$complete;
 
 	$status_array[$process]=$status;
@@ -1460,10 +1451,10 @@ function set_status($process,$status,$flush){
 		}
 	}
 
-	if ($flush) write_status(); 
+	if ($flush) wpbackitup_write_status(); 
 }
 
-function set_status_success(){
+function wpbackitup_set_status_success(){
 	global $status_array,$complete,$success;
 
 	//Mark all the others complete and flush
@@ -1472,11 +1463,11 @@ function set_status_success(){
 	}
 
 	$status_array['finalinfo']=$success;
-	write_status();
+	wpbackitup_write_status();
 }
 
 //Get Status Log
-function getStatusLog(){
+function wpbackitup_getStatusLog(){
 	global $backup_logname;
 	global $job_id;
 
@@ -1490,28 +1481,28 @@ function getStatusLog(){
 }
 
 //write Response Log
-function write_response_processing($message) {
+function wpbackitup_write_response_processing($message) {
 
     $jsonResponse = new stdClass();
 	$jsonResponse->backupStatus = 'processing';
     $jsonResponse->backupMessage = $message;
 
-	write_response_file($jsonResponse);
+	wpbackitup_write_response_file($jsonResponse);
 }
 
 
 //write Response Log
-function write_response_file_error($error) {
+function wpbackitup_write_response_file_error($error) {
 
 	$jsonResponse = new stdClass();
 	$jsonResponse->backupStatus = 'error';
-	$jsonResponse->backupMessage = get_error_message($error);
+	$jsonResponse->backupMessage = wpbackitup_get_error_message($error);
 
-	write_response_file($jsonResponse);
+	wpbackitup_write_response_file($jsonResponse);
 }
 
 //write Response Log
-function write_response_file_success() {
+function wpbackitup_write_response_file_success() {
     global $wp_backup,$backup_logname, $current_job;
 
     $jsonResponse = new stdClass();
@@ -1526,23 +1517,23 @@ function write_response_file_success() {
 	$log_file_path = WPBackItUp_Logger::getLogFilePath($backup_logname);
 	$jsonResponse->logFileExists = $log_file_path && file_exists($log_file_path);
 
-	write_response_file($jsonResponse);
+	wpbackitup_write_response_file($jsonResponse);
 }
 
 //write Response Log
-function write_response_file($JSON_Response) {
+function wpbackitup_write_response_file($JSON_Response) {
 	global $backup_logname;
 
 	$json_response = json_encode($JSON_Response);
 	WPBackItUp_Logger::log_info($backup_logname,__METHOD__,'Write response file:' . $json_response);
 
-	$fh=get_response_file();
-	fwrite($fh, $json_response);
-	fclose($fh);
+	$fh=wpbackitup_get_response_file();
+	fwrite($fh, $json_response); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- writes the job response file during the background backup.
+	fclose($fh); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the response file.
 }
 
 //Get Response Log
-function get_response_file() {
+function wpbackitup_get_response_file() {
     global $backup_logname;
 	global $job_id;
 
@@ -1562,7 +1553,7 @@ function get_response_file() {
  *
  * @return string
  */
-function get_error_message($error_code){
+function wpbackitup_get_error_message($error_code){
 
 	$error_message_array = array(
 		'101' => __('(101) Unable to create a new directory for backup. Please check your CHMOD settings of your wp-backitup backup directory', 'wp-backitup'),

@@ -84,7 +84,7 @@ class WPBackItUp_Job_Scheduler {
 				}
 
 				//Check start date is today or later
-				if (date('Ymd') < date('Ymd', $start_date)){
+				if ( gmdate( 'Ymd' ) < gmdate( 'Ymd', $start_date ) ) {
 					WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Start date has not passed yet:' .$start_date);
 					return false;
 				}
@@ -115,10 +115,10 @@ class WPBackItUp_Job_Scheduler {
 
 				//What is the current day of the week
 				$current_datetime       = current_time( 'timestamp' );
-				$current_dow            = date( "w", $current_datetime ); //0=sunday
-				$current_day_of_month   = date( "d", $current_datetime ); //0=sunday
+				$current_dow          = gmdate( 'w', $current_datetime ); // 0=sunday
+				$current_day_of_month = gmdate( 'd', $current_datetime ); // 0=sunday
 
-				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Current Date time:' . date( 'Y-m-d H:i:s', $current_datetime ) );
+				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Current Date time:' . gmdate( 'Y-m-d H:i:s', $current_datetime ) );
 				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Current Day of Week:' . $current_dow );
 
 				// Removing cache.
@@ -127,14 +127,14 @@ class WPBackItUp_Job_Scheduler {
 				//Get Last RUN date
 				$lastrun_datetime = WPBackItUp_Utility::get_option( 'backup_lastrun_date' );
 
-				$lastrun_date = date( "Ymd", $lastrun_datetime );
-				$lastrun_dow = date( "w", $lastrun_datetime );
+				$lastrun_date = gmdate( 'Ymd', $lastrun_datetime );
+				$lastrun_dow  = gmdate( 'w', $lastrun_datetime );
 
-				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Last Run Date Time:' . date( 'Y-m-d H:i:s', $lastrun_datetime ) );
+				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Last Run Date Time:' . gmdate( 'Y-m-d H:i:s', $lastrun_datetime ) );
 				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Last Run Day of Week:' . $lastrun_dow );
 
 				//has backup run today?
-				if (date('Ymd') == date('Ymd', $lastrun_datetime)){
+				if ( gmdate( 'Ymd' ) == gmdate( 'Ymd', $lastrun_datetime ) ) {
 					WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Backup already ran today.' );
 					return false;
 				}
@@ -148,7 +148,7 @@ class WPBackItUp_Job_Scheduler {
 						WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Daily Backups Scheduled.' );
 
 						//Is it time to run the daily backup yet?
-						$next_run_time = strtotime( date( 'Ymd' ) . ' ' . $start_time );
+						$next_run_time = strtotime( gmdate( 'Ymd' ) . ' ' . $start_time );
 						break;
 
 					case 'week': //Run multiple times per week on days selected
@@ -162,7 +162,7 @@ class WPBackItUp_Job_Scheduler {
 
 						//IF today is on is it time to run
 						if ( $is_today_on ) {
-							$next_run_time = strtotime( date( 'Ymd' ) . ' ' . $start_time );
+							$next_run_time = strtotime( gmdate( 'Ymd' ) . ' ' . $start_time );
 						} else {
 							WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Today is not the correct DOW.' );
 						}
@@ -177,16 +177,16 @@ class WPBackItUp_Job_Scheduler {
 
 						//Is today the last day of the month
 						$is_last_day_of_month = false;
-						if ( date( 'Ymd' ) == date( "Ymt" ) ) {
+						if ( gmdate( 'Ymd' ) == gmdate( 'Ymt' ) ) {
 							$is_last_day_of_month = true;
 						}
 
 						//if today IS repeat day then add the time and run
 						if ( $repeat_on == $current_day_of_month ) {
-							$next_run_time = strtotime( date( 'Ymd' ) . ' ' . $start_time );
+							$next_run_time = strtotime( gmdate( 'Ymd' ) . ' ' . $start_time );
 						} //If today is the last day of the month AND customer selected, 30, 31 OR last day then run
 						elseif ( $is_last_day_of_month && ( $repeat_on == 99 || $repeat_on == 30 || $repeat_on == 31 ) ) {
-							$next_run_time = strtotime( date( 'Ymd' ) . ' ' . $start_time );
+							$next_run_time = strtotime( gmdate( 'Ymd' ) . ' ' . $start_time );
 						} else {
 							WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Today is NOT repeat day.' );
 						}
@@ -195,7 +195,7 @@ class WPBackItUp_Job_Scheduler {
 				}
 
 				//Is it time to run yet?
-				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Backup next run datetime:' . date( 'Y-m-d H:i:s',$next_run_time));
+				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Backup next run datetime:' . gmdate( 'Y-m-d H:i:s', $next_run_time ) );
 				if (current_time( 'timestamp' )>=$next_run_time){
 					WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Backup SHOULD be run now.' );
 					return true;
@@ -208,10 +208,10 @@ class WPBackItUp_Job_Scheduler {
 
 				//What is the current day of the week
 				$current_datetime = current_time( 'timestamp' );
-				$current_date     = date( "Ymd", $current_datetime );
-				$current_dow      = date( "N", $current_datetime ); //1=monday
+				$current_date     = gmdate( 'Ymd', $current_datetime );
+				$current_dow      = gmdate( 'N', $current_datetime ); // 1=monday
 
-				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Current Date time:' . date( 'Y-m-d H:i:s', $current_datetime ) );
+				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Current Date time:' . gmdate( 'Y-m-d H:i:s', $current_datetime ) );
 				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Current Day of Week:' . $current_dow );
 
 				// Removing cache.
@@ -227,13 +227,13 @@ class WPBackItUp_Job_Scheduler {
 					return true;
 				}
 
-				$lastrun_date = date( "Ymd", $lastrun_datetime );
+				$lastrun_date = gmdate( 'Ymd', $lastrun_datetime );
 				$lastrun_dow  = 0;//0=none
 				if ( $lastrun_datetime != - 2147483648 ) {// 1901-12-13:never run
-					$lastrun_dow = date( "N", $lastrun_datetime );
+					$lastrun_dow = gmdate( 'N', $lastrun_datetime );
 				}
 
-				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Last Run Date Time:' . date( 'Y-m-d H:i:s', $lastrun_datetime ) );
+				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Last Run Date Time:' . gmdate( 'Y-m-d H:i:s', $lastrun_datetime ) );
 				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Last Run Day of Week:' . $lastrun_dow );
 
 

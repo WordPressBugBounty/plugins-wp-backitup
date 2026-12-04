@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 if( ! class_exists( 'WPBackItUp_FileSystem' ) ) {
 	include_once WPBACKITUP__PLUGIN_PATH . '/lib/includes/class-filesystem.php';
 }

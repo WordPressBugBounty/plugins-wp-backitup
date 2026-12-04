@@ -164,6 +164,7 @@ class WPBackItUp_DataAccess {
 
 		$job_types_list = self::get_delimited_list($job_types);
 
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN list from get_delimited_list(): each value passes esc_sql() and is quoted there; placeholders would mean building the query across lines.
 		$sql = $wpdb->prepare(
 			"SELECT count(*) as job_count
 				FROM  $wpdb->wpbackitup_job_control
@@ -171,6 +172,7 @@ class WPBackItUp_DataAccess {
 				  job_type  IN ( {$job_types_list})
 				  AND job_status IN (%s, %s)
 		    ",WPBackItUp_Job::ACTIVE,WPBackItUp_Job::QUEUED);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		$result = $this->get_row($sql);
 
@@ -194,6 +196,7 @@ class WPBackItUp_DataAccess {
 
 		$job_status_list = self::get_delimited_list($job_status_array);
 
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN list from get_delimited_list(): each value passes esc_sql() and is quoted there; placeholders would mean building the query across lines.
 		$sql = $wpdb->prepare(
 			"SELECT *
 				FROM  $wpdb->wpbackitup_job_control
@@ -203,9 +206,11 @@ class WPBackItUp_DataAccess {
 				ORDER BY job_id DESC
 				LIMIT %d
 		    ",$job_type, $limit);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		$query_result=$this->get_rows($sql);
-		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
+		// Job rows hold job meta (the restore's stashed user row and usermeta): log IDs, statuses and meta keys only (089).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Results: ' . self::job_log_summary( $query_result ) );
 
 		return $query_result;
 	}
@@ -227,6 +232,7 @@ class WPBackItUp_DataAccess {
 
 			$job_status_list = self::get_delimited_list( $job_status_array );
 
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN list from get_delimited_list(): each value passes esc_sql() and is quoted there; placeholders would mean building the query across lines.
 			$sql = $wpdb->prepare(
 				"SELECT *
 					FROM  $wpdb->wpbackitup_job_control
@@ -236,6 +242,7 @@ class WPBackItUp_DataAccess {
 					  AND job_status IN ( {$job_status_list})
 					ORDER BY job_id DESC
 			    ", $job_type, $job_name );
+			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}else{
 
 			$sql = $wpdb->prepare(
@@ -250,7 +257,8 @@ class WPBackItUp_DataAccess {
 		}
 
 		$query_result=$this->get_rows($sql);
-		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
+		// Job rows hold job meta (the restore's stashed user row and usermeta): log IDs, statuses and meta keys only (089).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Results: ' . self::job_log_summary( $query_result ) );
 
 		return $query_result;
 	}
@@ -301,7 +309,8 @@ class WPBackItUp_DataAccess {
 		    ",$job_id);
 
 		$query_result=$this->get_row($sql);
-		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
+		// Job rows hold job meta (the restore's stashed user row and usermeta): log IDs, statuses and meta keys only (089).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Results: ' . self::job_log_summary( $query_result ) );
 
 		return $query_result;
 	}
@@ -380,7 +389,9 @@ class WPBackItUp_DataAccess {
 				current_time('mysql'),
 				$job_id);
 
-		$sql_rtn = $this->query($sql);
+		// The SQL holds the serialized job meta (the restore's stashed user row and usermeta): log the job ID and top-level keys only (088, as IR3-04).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Job meta: ' . $job_id . ' keys: ' . ( is_array( $job_meta ) ? implode( ', ', array_keys( $job_meta ) ) : gettype( $job_meta ) ) );
+		$sql_rtn = $this->query( $sql, false );
 		if (false=== $sql_rtn) return false;
 		else return true;
 
@@ -424,6 +435,7 @@ class WPBackItUp_DataAccess {
 
 		$status_list = self::get_delimited_list($status_array);
 
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN list from get_delimited_list(): each value passes esc_sql() and is quoted there; placeholders would mean building the query across lines.
 		$sql = $wpdb->prepare(
 			"SELECT *
 				FROM  $wpdb->wpbackitup_job_task
@@ -432,6 +444,7 @@ class WPBackItUp_DataAccess {
 				  AND task_status IN ( {$status_list})
 				ORDER BY task_id
 		    ",$job_id);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		$query_result=$this->get_rows($sql);
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
@@ -604,6 +617,7 @@ class WPBackItUp_DataAccess {
 
 		$item_status_list = self::get_delimited_list(array(WPBackItUp_Job_Item::OPEN,WPBackItUp_Job_Item::QUEUED,WPBackItUp_Job_Item::ERROR));
 
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN list from get_delimited_list(): each value passes esc_sql() and is quoted there; placeholders would mean building the query across lines.
 		$sql_update = $wpdb->prepare(
 			"UPDATE  $wpdb->wpbackitup_job_item
 				set batch_id=%d
@@ -619,6 +633,7 @@ class WPBackItUp_DataAccess {
 			  ORDER BY item_id
 			  LIMIT %d
 		    ",$batch_id,WPBackItUp_Job_Item::QUEUED,current_time('mysql'),WPBackItUp_Job_Item::JOB_ITEM_RECORD,$job_id,$group_id,$batch_size);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		//If no updates return false else # updated
 		$sql_rtn = $this->query($sql_update);
@@ -657,6 +672,7 @@ class WPBackItUp_DataAccess {
 		//Status List
 		//$item_status_list = self::get_delimited_list(array(WPBackItUp_Job_Item::OPEN,WPBackItUp_Job_Item::QUEUED,WPBackItUp_Job_Item::ERROR));
 
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN list from get_delimited_list(): each value passes esc_sql() and is quoted there; placeholders would mean building the query across lines.
 		$sql_select =$wpdb->prepare(
 			"SELECT * FROM $wpdb->wpbackitup_job_item
 			          WHERE
@@ -664,6 +680,7 @@ class WPBackItUp_DataAccess {
 						  ORDER BY  item_id desc 
 					  LIMIT %d
 					  ",$batch_size);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		//ORDER BY FIELD(item_status,'queued','', 'error','complete'), group_id desc
 
@@ -793,6 +810,7 @@ class WPBackItUp_DataAccess {
 
 		$status_list = self::get_delimited_list($status_array);
 
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN list from get_delimited_list(): each value passes esc_sql() and is quoted there; placeholders would mean building the query across lines.
 		$sql = $wpdb->prepare(
 			"SELECT *
 				FROM  $wpdb->wpbackitup_job_item
@@ -801,6 +819,7 @@ class WPBackItUp_DataAccess {
 				  AND item_status IN ( {$status_list})
 				ORDER BY item_id
 		    ",$job_id);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		$query_result=$this->get_rows($sql);
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
@@ -906,6 +925,7 @@ class WPBackItUp_DataAccess {
 
 		$item_status_list = self::get_delimited_list(array(WPBackItUp_Job_Item::OPEN,WPBackItUp_Job_Item::QUEUED,WPBackItUp_Job_Item::ERROR));
 
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN list from get_delimited_list(): each value passes esc_sql() and is quoted there; placeholders would mean building the query across lines.
 		$sql = $wpdb->prepare(
 			"SELECT count(*) as item_count
  			 FROM $wpdb->wpbackitup_job_item
@@ -916,6 +936,7 @@ class WPBackItUp_DataAccess {
 				  && retry_count <= 3
 				  && item_status IN ( {$item_status_list})
 		    ",WPBackItUp_Job_Item::JOB_ITEM_RECORD,$job_id,$group_id);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		$row=$this->get_row($sql);
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($row,true));
@@ -946,6 +967,7 @@ class WPBackItUp_DataAccess {
 		//create delimited list of array
 		$item_status_list = self::get_delimited_list($item_status_list);
 
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN list from get_delimited_list(): each value passes esc_sql() and is quoted there; placeholders would mean building the query across lines.
 		$sql = $wpdb->prepare(
 			"SELECT count(*) as item_count 
  			 FROM $wpdb->wpbackitup_job_item
@@ -953,6 +975,7 @@ class WPBackItUp_DataAccess {
 				  job_id=%d
 				  && item_status IN ( {$item_status_list})				  
 		    ",$job_id);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		$row=$this->get_row($sql);
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($row,true));
@@ -1137,14 +1160,18 @@ class WPBackItUp_DataAccess {
 		}
 
 		$sql = $wpdb->prepare(
-			"SELECT *
-			 FROM $users_table
+			'SELECT *
+			 FROM %i
 		     WHERE
 				  user_login=%s
-		    ",$user_login);
+		    ',
+			$users_table,
+			$user_login
+		);
 
 		$query_result=$this->get_row($sql);
-		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
+		// Users rows: log the count and user IDs only, never column values (089).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Results: ' . self::user_log_summary( $query_result ) );
 
 		return $query_result;
 	}
@@ -1166,7 +1193,8 @@ class WPBackItUp_DataAccess {
 		    ",$user_id);
 
 		$query_result=$this->get_row($sql);
-		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
+		// Users rows: log the count and user IDs only, never column values (089).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Results: ' . self::user_log_summary( $query_result ) );
 
 		return $query_result;
 	}
@@ -1193,7 +1221,8 @@ class WPBackItUp_DataAccess {
 		    ",$user_id,$user_login);
 
 		$query_result=$this->get_rows($sql);
-		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
+		// Users rows: log the count and user IDs only, never column values (089).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Results: ' . self::user_log_summary( $query_result ) );
 
 		return $query_result;
 	}
@@ -1224,9 +1253,10 @@ class WPBackItUp_DataAccess {
 
 		//does the current user exist in the snapshot DB
 		$sql = $wpdb->prepare(
-			"SELECT ID FROM $snapshot_users_table
- 				WHERE  user_login = %s"
-			,$current_user->user_login
+			'SELECT ID FROM %i
+ 				WHERE  user_login = %s',
+			$snapshot_users_table,
+			$current_user->user_login
 		);
 
 		$snapshot_user_id = $this->get_scalar($sql);
@@ -1237,9 +1267,10 @@ class WPBackItUp_DataAccess {
 
 			//Delete the user Meta in the snapshot DB
 			$sql = $wpdb->prepare(
-				"DELETE FROM $snapshot_usermeta_table
-	                WHERE  user_id = %d"
-				,$snapshot_user_id
+				'DELETE FROM %i
+	                WHERE  user_id = %d',
+				$snapshot_usermeta_table,
+				$snapshot_user_id
 			);
 
 
@@ -1252,9 +1283,11 @@ class WPBackItUp_DataAccess {
 
 			//DELETE user IF already exists in snapshot
 			$sql = $wpdb->prepare(
-				"DELETE FROM $snapshot_users_table
+				'DELETE FROM %i
 			  		WHERE  id = %d
-            ",$snapshot_user_id
+            ',
+				$snapshot_users_table,
+				$snapshot_user_id
 			);
 
 			$sql_rtn = $this->query($sql);
@@ -1268,7 +1301,7 @@ class WPBackItUp_DataAccess {
 		//INSERT current user into snapshot table
 		//multisite may have spam and deleted columns so exclude from select and insert - they are not needed for this user
 		$sql = $wpdb->prepare(
-			"INSERT INTO $snapshot_users_table
+			'INSERT INTO %i
 			(
 				user_login,
 				user_pass,
@@ -1290,8 +1323,10 @@ class WPBackItUp_DataAccess {
 				user_activation_key,
 				user_status,
 				display_name 			  
-			  FROM $users_table WHERE ID=%d"
-			,$current_user->ID
+			  FROM %i WHERE ID=%d',
+			$snapshot_users_table,
+			$users_table,
+			$current_user->ID
 		);
 
 		$sql_rtn = $this->query($sql);
@@ -1302,9 +1337,10 @@ class WPBackItUp_DataAccess {
 
 		//Fetch new User ID
 		$sql = $wpdb->prepare(
-			"SELECT ID FROM $snapshot_users_table
- 				WHERE  user_login = %s"
-			,$current_user->user_login
+			'SELECT ID FROM %i
+ 				WHERE  user_login = %s',
+			$snapshot_users_table,
+			$current_user->user_login
 		);
 
 		$snapshot_user_id = $this->get_scalar($sql);
@@ -1320,7 +1356,7 @@ class WPBackItUp_DataAccess {
 
 		//INSERT current user meta into snapshot table
 		$sql = $wpdb->prepare(
-			"INSERT INTO $snapshot_usermeta_table
+			'INSERT INTO %i
 			 ( 
 			   user_id,
 			   meta_key,
@@ -1330,8 +1366,11 @@ class WPBackItUp_DataAccess {
 			  %d,
 			  meta_key,
 			  meta_value
-			 FROM $usermeta_table WHERE user_id=%d"
-			,$snapshot_user_id, $current_user->ID
+			 FROM %i WHERE user_id=%d',
+			$snapshot_usermeta_table,
+			$snapshot_user_id,
+			$usermeta_table,
+			$current_user->ID
 		);
 
 		$sql_rtn = $this->query($sql);
@@ -1374,11 +1413,14 @@ class WPBackItUp_DataAccess {
 
 		//update the option settings to use the new table prefix
 		$sql = $wpdb->prepare(
-			"UPDATE $snapshot_options_table
+			'UPDATE %i
 				SET option_name = REPLACE(option_name,  %s, %s)
 				where option_name like %s
-			 "
-			,$backup_table_prefix,$wpdb->base_prefix, $backup_table_prefix . '%'
+			 ',
+			$snapshot_options_table,
+			$backup_table_prefix,
+			$wpdb->base_prefix,
+			$backup_table_prefix . '%'
 		);
 
 		$sql_rtn = $this->query($sql);
@@ -1393,11 +1435,14 @@ class WPBackItUp_DataAccess {
 
 		//update the usermeta settings to use the new table prefix
 		$sql = $wpdb->prepare(
-			"UPDATE $snapshot_usermeta_table
+			'UPDATE %i
 				SET meta_key = REPLACE(meta_key,  %s, %s)
 				where meta_key like %s
-			 "
-			,$backup_table_prefix,$wpdb->base_prefix, $backup_table_prefix . '%'
+			 ',
+			$snapshot_usermeta_table,
+			$backup_table_prefix,
+			$wpdb->base_prefix,
+			$backup_table_prefix . '%'
 		);
 
 		$sql_rtn = $this->query($sql);
@@ -1436,7 +1481,7 @@ class WPBackItUp_DataAccess {
 		//If NOT found then create a new user
 		if ( empty($user) ) {
 			$sql = $wpdb->prepare(
-				"INSERT INTO $users_table
+				'INSERT INTO %i
 				(
 					 user_login,
 					 user_pass,
@@ -1449,8 +1494,8 @@ class WPBackItUp_DataAccess {
 					 display_name
 		 		)
 		 		VALUES
-		 		(%s,%s,%s,%s,%s,%s,%s,%d,%s)"
-				,
+		 		(%s,%s,%s,%s,%s,%s,%s,%d,%s)',
+				$users_table,
 				$db_user->user_login,
 				$db_user->user_pass,
 				$db_user->user_nicename,
@@ -1465,7 +1510,7 @@ class WPBackItUp_DataAccess {
 		} else {
 
 			$sql = $wpdb->prepare(
-				"UPDATE $users_table
+				'UPDATE %i
 				SET
 					 user_pass = %s,
 					 user_nicename = %s,
@@ -1476,8 +1521,8 @@ class WPBackItUp_DataAccess {
 					 user_status = %d,
 					 display_name = %s
 			 WHERE
-			 	user_login=%s"
-				,
+			 	user_login=%s',
+				$users_table,
 				$db_user->user_pass,
 				$db_user->user_nicename,
 				$db_user->user_email,
@@ -1492,7 +1537,9 @@ class WPBackItUp_DataAccess {
 
 		}
 
-		$sql_rtn = $this->query($sql);
+		// The SQL holds the password hash and email: log the user login only (IR3-04, as update_option()).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'User ' . ( empty( $user ) ? 'created' : 'updated' ) . ': ' . $db_user->user_login );
+		$sql_rtn = $this->query( $sql, false );
 		if (false=== $sql_rtn ) return false;
 		else return true;
 
@@ -1535,7 +1582,9 @@ class WPBackItUp_DataAccess {
 			$db_user->display_name
 		);
 
-		$sql_rtn = $this->query($sql);
+		// The SQL holds the password hash and email: log the user login only (IR3-04, as update_option()).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'User created: ' . $db_user->user_login );
+		$sql_rtn = $this->query( $sql, false );
 		if (false=== $sql_rtn ||  $sql_rtn==0 ) return false;
 		else return true;
 
@@ -1629,7 +1678,8 @@ class WPBackItUp_DataAccess {
 		$sql ="SELECT * FROM $wpdb->options WHERE option_name LIKE 'wp-backitup%' ";
 
 		$query_result=$this->get_rows($sql);
-		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
+		// Options rows: log the count and option names only, never option values (089).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Results: ' . self::option_log_summary( $query_result ) );
 
 		return $query_result;
 
@@ -1652,7 +1702,7 @@ class WPBackItUp_DataAccess {
 		if (empty($option)){
 			//Create Meta
 			$sql = $wpdb->prepare(
-				"INSERT INTO $options_table
+				'INSERT INTO %i
 				(
 					 option_name,
 					 option_value,
@@ -1660,7 +1710,8 @@ class WPBackItUp_DataAccess {
 		        )
 		        VALUES
 		        (%s,%s,%s)
-			    ",
+			    ',
+				$options_table,
 				$option_name,
 				$option_value,
 				$autoload
@@ -1669,14 +1720,14 @@ class WPBackItUp_DataAccess {
 		} else {
 			//Update Meta
 			$sql = $wpdb->prepare(
-				"UPDATE $options_table
+				'UPDATE %i
 					SET
 					 	 option_value=%s,
 					     autoload = %s
 				 WHERE
 				        option_name=%s
-				 "
-				,
+				 ',
+				$options_table,
 				$option_value,
 				$autoload,
 				$option_name
@@ -1684,7 +1735,9 @@ class WPBackItUp_DataAccess {
 
 		}
 
-		$sql_rtn = $this->query($sql);
+		// The SQL holds the option value (license key, emails): log the option name only (IR-03).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Option written: ' . $option_name );
+		$sql_rtn = $this->query( $sql, false );
 		if (false=== $sql_rtn ) return false;
 		else return true;
 
@@ -1718,18 +1771,20 @@ class WPBackItUp_DataAccess {
 
 		//Update Meta
 		$sql = $wpdb->prepare(
-			"UPDATE $options_table
+			'UPDATE %i
 				SET
 				     option_value=%s
 			 WHERE
 			        option_name=%s
-			 "
-			,
+			 ',
+			$options_table,
 			$option_value,
 			$option_name
 		);
 
-		$sql_rtn = $this->query($sql);
+		// The SQL holds the option value: log the option name only (IR2-04, as update_create_option()).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Option updated: ' . $option_name );
+		$sql_rtn = $this->query( $sql, false );
 		if (false=== $sql_rtn ) return false;
 		else return true;
 
@@ -1747,14 +1802,18 @@ class WPBackItUp_DataAccess {
 
 
 		$sql = $wpdb->prepare(
-			"SELECT *
-			 FROM $options_table
+			'SELECT *
+			 FROM %i
 		     WHERE
 				  option_name=%s
-		    ",$option_name);
+		    ',
+			$options_table,
+			$option_name
+		);
 
 		$query_result=$this->get_rows($sql);
-		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
+		// Options rows: log the count and option names only, never option values (089).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Results: ' . self::option_log_summary( $query_result ) );
 
 		return $query_result;
 	}
@@ -1775,10 +1834,12 @@ class WPBackItUp_DataAccess {
 		}
 
 		$sql = $wpdb->prepare(
-			"SELECT option_value 
-			    FROM $options_table 
-				WHERE option_name =%s"
-			,$option_name);
+			'SELECT option_value 
+			    FROM %i 
+				WHERE option_name =%s',
+			$options_table,
+			$option_name
+		);
 
 		$value = $this->get_scalar($sql);
 		if (empty($value)) {
@@ -1807,7 +1868,8 @@ class WPBackItUp_DataAccess {
 		    ",$user_id);
 
 		$query_result=$this->get_rows($sql);
-		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
+		// Rows hold usermeta values (application passwords, tokens, IP addresses): log the count and meta keys only (088).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Results: ' . ( is_array( $query_result ) ? count( $query_result ) . ' rows, meta keys: ' . implode( ', ', wp_list_pluck( $query_result, 'meta_key' ) ) : 'NULL' ) );
 
 		return $query_result;
 	}
@@ -1825,7 +1887,8 @@ class WPBackItUp_DataAccess {
 		    ",$user_id,$meta_key);
 
 		$query_result=$this->get_row($sql);
-		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Results:'.var_export($query_result,true));
+		// The row holds the meta value: log the count and meta key only (088).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Results: ' . ( is_object( $query_result ) ? '1 row, meta key: ' . $query_result->meta_key : 'NULL' ) );
 
 		return $query_result;
 	}
@@ -1881,7 +1944,9 @@ class WPBackItUp_DataAccess {
 
 		}
 
-		$sql_rtn = $this->query($sql);
+		// The SQL holds the meta value (session tokens and others): log the user ID and meta key only (IR3-04, as update_option()).
+		WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'User meta ' . ( empty( $user_meta ) ? 'created' : 'updated' ) . ': ' . $user_id . ' ' . $meta_key );
+		$sql_rtn = $this->query( $sql, false );
 		if (false=== $sql_rtn ) return false;
 		else return true;
 
@@ -1895,15 +1960,14 @@ class WPBackItUp_DataAccess {
 		global $wpdb;
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Begin');
 
-		$sql = "SHOW TABLES";
-		if (! is_null($table_prefix)){
-			$sql .= sprintf(" LIKE '%s%%'" ,$table_prefix);
+		// Database backup operations require direct access to the table list.
+		if ( is_null( $table_prefix ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Table metadata must be read live for an accurate backup.
+			$table_list = $wpdb->get_results( 'SHOW TABLES', ARRAY_N );
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Table metadata must be read live for an accurate backup.
+			$table_list = $wpdb->get_results( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table_prefix ) . '%' ), ARRAY_N );
 		}
-
-	// Database backup operations require direct access to INFORMATION_SCHEMA tables
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Backup plugin needs direct database access to retrieve table information
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Table metadata queries must be real-time for accurate backup
-        $table_list = $wpdb->get_results($sql, ARRAY_N);
         $all_tables_name = array();
         foreach ($table_list as $key => $value) {
             $all_tables_name[$key] = $value[0];
@@ -1925,31 +1989,29 @@ class WPBackItUp_DataAccess {
 	public function drop_table($table_name) {
 		global $wpdb;
 		// Backup cleanup operations require direct table dropping capability
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Backup plugin needs direct database access to drop temporary tables
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Table operations must execute immediately without caching
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin manages temporary backup tables
-		return $wpdb->query( "DROP TABLE IF EXISTS " . $wpdb->prefix . $table_name );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin drops its own job table.
+		return $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $wpdb->prefix . $table_name ) );
 	}
 
 	public function get_table_rows() {
 		global $wpdb;
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Begin');
 
-		$sql = $wpdb->prepare(
-			"SELECT 
+		// Database backup operations require direct access to INFORMATION_SCHEMA for table statistics.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Table statistics must be read live for accurate backup sizing.
+		$table_list = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT
 				TABLE_NAME AS table_name,
 				TABLE_ROWS AS table_rows,
 				round(((data_length + index_length) / 1024), 2) AS table_size_kb
 				FROM INFORMATION_SCHEMA.TABLES
 				WHERE TABLE_SCHEMA = %s
-				ORDER BY TABLE_ROWS DESC;"
-			,DB_NAME);
-
-
-		// Database backup operations require direct access to INFORMATION_SCHEMA for table statistics
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Backup plugin needs direct database access to retrieve table row counts
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Table statistics queries must be real-time for accurate backup sizing
-		$table_list = $wpdb->get_results($sql, ARRAY_N);
+				ORDER BY TABLE_ROWS DESC;',
+				DB_NAME
+			),
+			ARRAY_N
+		);
 
 		// Cycle through "$result" and put content into an array
 		$tables = array();
@@ -1993,18 +2055,20 @@ class WPBackItUp_DataAccess {
 	/**
 	 * Query (Update/Insert Sql statements)
 	 *
-	 * @param $sql
+	 * @param string $sql     SQL statement.
+	 * @param bool   $log_sql Log the statement and the database error text (false when the SQL holds a secret value, IR-03).
 	 * @return mixed
 	 *
 	 */
-	public function query($sql){
+	public function query( $sql, $log_sql = true ) {
 		global $wpdb;
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Begin');
 
-		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,$sql);
+		if ( $log_sql ) {
+			WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, $sql );
+		}
 		// Generic database query method for backup/restore operations
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Backup plugin requires direct database access for SQL execution
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Query results must not be cached for backup operations
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Generic wrapper: the SQL is built by the calling method of this class.
 		$wpdb_result = $wpdb->query($sql);
 		//$last_query = $wpdb->last_query;
 		$last_error = $wpdb->last_error;
@@ -2013,7 +2077,8 @@ class WPBackItUp_DataAccess {
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Query Result: ' .($wpdb_result=== FALSE?'Query Error': $wpdb_result));
 
 		if ($wpdb_result === FALSE && !empty($last_error)) {
-			WPBackItUp_Logger::log_error($this->log_name,__METHOD__,'Last Error:' .var_export( $last_error,true ) );
+			// The database error can quote part of the statement: withhold it when the SQL is not logged.
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Last Error:' . ( $log_sql ? var_export( $last_error, true ) : '[withheld: statement not logged]' ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export -- log text, as before.
 		}
 
 		return $wpdb_result;
@@ -2031,8 +2096,7 @@ class WPBackItUp_DataAccess {
 
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,$sql);
 		// Database row retrieval for backup/restore operations
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Backup plugin requires direct database access for row retrieval
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Query results must not be cached for backup operations
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Generic wrapper: the SQL is built by the calling method of this class.
 		$wpdb_result = $wpdb->get_row($sql);
 		$last_query = $wpdb->last_query;
 		$last_error = $wpdb->last_error;
@@ -2060,8 +2124,7 @@ class WPBackItUp_DataAccess {
 
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,$sql);
 		// Database results retrieval for backup/restore operations
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Backup plugin requires direct database access for results retrieval
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Query results must not be cached for backup operations
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Generic wrapper: the SQL is built by the calling method of this class.
 		$wpdb_result = $wpdb->get_results($sql,$output);
 		//$last_query = $wpdb->last_query;
 		$last_error = $wpdb->last_error;
@@ -2089,8 +2152,7 @@ class WPBackItUp_DataAccess {
 
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,$sql);
 		// Database column retrieval for backup/restore operations
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Backup plugin requires direct database access for column retrieval
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Query results must not be cached for backup operations
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Generic wrapper: the SQL is built by the calling method of this class.
 		$wpdb_result = $wpdb->get_col($sql,$column_index);
 		$last_error = $wpdb->last_error;
 
@@ -2124,6 +2186,69 @@ class WPBackItUp_DataAccess {
 	}
 
 	/**
+	 * Describe jobs for a log line (089): ID, type, run type, name, status, dates and the top-level
+	 * job meta keys, never meta values (job meta holds the restore's stashed user row and usermeta).
+	 *
+	 * @param mixed $jobs A WPBackItUp_Job, a job_control row, or an array of them.
+	 * @return string
+	 */
+	public static function job_log_summary( $jobs ) {
+		if ( is_array( $jobs ) && ! array_key_exists( 'job_id', $jobs ) ) {
+			$parts = array();
+			foreach ( $jobs as $job ) {
+				$parts[] = self::job_log_summary( $job );
+			}
+			return count( $jobs ) . ' job(s)' . ( $parts ? ': ' . implode( '; ', $parts ) : '' );
+		}
+		if ( $jobs instanceof WPBackItUp_Job ) {
+			$f    = array( $jobs->getJobId(), $jobs->getJobType(), $jobs->getJobRunType(), $jobs->getJobName(), $jobs->getJobStatus(), $jobs->getJobStartTime(), $jobs->getJobEndTime() );
+			$meta = $jobs->getJobMeta();
+		} elseif ( is_object( $jobs ) || is_array( $jobs ) ) {
+			$row = (object) $jobs;
+			$f   = array();
+			foreach ( array( 'job_id', 'job_type', 'job_run_type', 'job_name', 'job_status', 'job_start', 'job_end' ) as $col ) {
+				$f[] = isset( $row->$col ) ? $row->$col : null;
+			}
+			$meta = isset( $row->job_meta ) ? maybe_unserialize( $row->job_meta ) : array();
+		} else {
+			return null === $jobs ? 'NULL' : ( is_bool( $jobs ) ? ( $jobs ? 'true' : 'false' ) : gettype( $jobs ) );
+		}
+		foreach ( $f as $i => $v ) {
+			$f[ $i ] = is_scalar( $v ) && '' !== (string) $v ? (string) $v : '-';
+		}
+		return sprintf( 'job %s (%s/%s, %s, status %s, start %s, end %s), meta keys: %s', $f[0], $f[1], $f[2], $f[3], $f[4], $f[5], $f[6], is_array( $meta ) ? ( $meta ? implode( ', ', array_keys( $meta ) ) : '-' ) : gettype( $meta ) );
+	}
+
+	/**
+	 * Describe users rows for a log line (089): count and user IDs, never column values.
+	 *
+	 * @param mixed $rows A users row, an array of them, or NULL.
+	 * @return string
+	 */
+	public static function user_log_summary( $rows ) {
+		if ( is_object( $rows ) ) {
+			return '1 row, user ID: ' . ( isset( $rows->ID ) ? $rows->ID : '-' );
+		}
+		if ( is_array( $rows ) ) {
+			return count( $rows ) . ' row(s)' . ( $rows ? ', user IDs: ' . implode( ', ', wp_list_pluck( $rows, 'ID' ) ) : '' );
+		}
+		return null === $rows ? 'NULL' : gettype( $rows );
+	}
+
+	/**
+	 * Describe options rows for a log line (089): count and option names, never option values.
+	 *
+	 * @param mixed $rows An array of options rows, or NULL.
+	 * @return string
+	 */
+	public static function option_log_summary( $rows ) {
+		if ( is_array( $rows ) ) {
+			return count( $rows ) . ' row(s)' . ( $rows ? ', options: ' . implode( ', ', wp_list_pluck( $rows, 'option_name' ) ) : '' );
+		}
+		return null === $rows ? 'NULL' : gettype( $rows );
+	}
+
+	/**
 	 * Convert an array to a delimited list with quotes around each values
 	 * @param $array_list
 	 *
@@ -2134,7 +2259,8 @@ class WPBackItUp_DataAccess {
 		if (! is_array($array_list))
 			$array_list = array($array_list);
 
-		$delimted_list = "'" .implode("', '", $array_list) . "'";
+		// Escape each value (S-6): callers pass internal values today, but this builds SQL.
+		$delimted_list = "'" . implode( "', '", array_map( 'esc_sql', $array_list ) ) . "'";
 		return $delimted_list;
 	}
 }

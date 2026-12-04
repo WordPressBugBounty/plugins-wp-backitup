@@ -613,7 +613,7 @@ class WPBackItUp_Job {
 
 
 		$jobs = WPBackItUp_Job::get_jobs_by_status($job_type,array(WPBackItUp_Job::QUEUED,WPBackItUp_Job::ACTIVE));
-		WPBackItUp_Logger::log(self::DEFAULT_LOG_NAME,$jobs);
+		WPBackItUp_Logger::log( self::DEFAULT_LOG_NAME, WPBackItUp_DataAccess::job_log_summary( $jobs ) ); // IDs, statuses and meta keys only (089).
 
 		if (is_array($jobs) && count($jobs)>0) {
 			//if more than one get first one in stack
@@ -725,6 +725,20 @@ class WPBackItUp_Job {
 	 *
 	 * @return int
 	 */
+	/**
+	 * When a backup was made: the timestamp in its job name (<job>_<10-14 digit ID>, the ID of the job
+	 * that made it, also for an uploaded or imported copy), else the timestamp in its own job ID (055).
+	 *
+	 * @param WPBackItUp_Job $job Job.
+	 * @return int Unix-style timestamp (the plugin's local time, as job IDs are).
+	 */
+	public static function backup_made_time( $job ) {
+		if ( 1 === preg_match( '/_(\d{10})\d{0,4}$/D', (string) $job->getJobName(), $m ) ) {
+			return (int) $m[1];
+		}
+		return (int) substr( (string) $job->getJobId(), 0, 10 );
+	}
+
 	public static function purge_jobs($job_type,$dont_purge=5) {
 		$log_name='debug_purge_jobs';
 		WPBackItUp_Logger::log_info($log_name,__METHOD__,'Begin - Purge Jobs:'.$job_type );
@@ -750,7 +764,7 @@ class WPBackItUp_Job {
                 $jobs_purged+=1;
 
                 WPBackItUp_Logger::log_info($log_name,__METHOD__,'Queued the Job for delete:');
-                WPBackItUp_Logger::log_info($log_name,__METHOD__,var_export($job,true));
+				WPBackItUp_Logger::log_info( $log_name, __METHOD__, WPBackItUp_DataAccess::job_log_summary( $job ) ); // Never the job meta (089).
 			}
 		}
 
@@ -766,7 +780,7 @@ class WPBackItUp_Job {
 			/*   Check all remaining to make sure there is a backup folder associated with each */
 			if (is_array($jobs) && count($jobs)>0) {
 				foreach ($jobs  as $key=>$job){
-					WPBackItUp_Logger::log_info($log_name,__METHOD__,var_export($job,true));
+					WPBackItUp_Logger::log_info( $log_name, __METHOD__, WPBackItUp_DataAccess::job_log_summary( $job ) ); // Never the job meta (089).
 
 					$backups_exist = false;
 
@@ -792,7 +806,7 @@ class WPBackItUp_Job {
 						$jobs_purged+=1;
 
 						WPBackItUp_Logger::log_info($log_name,__METHOD__,'Backups Missing - Queued the job for delete:');
-						WPBackItUp_Logger::log_info($log_name,__METHOD__,var_export($job,true));
+						WPBackItUp_Logger::log_info( $log_name, __METHOD__, WPBackItUp_DataAccess::job_log_summary( $job ) ); // Never the job meta (089).
 					}
 				}
 			}
@@ -803,6 +817,16 @@ class WPBackItUp_Job {
 		/*------------------------------------------------------*/
 		$jobs = self::get_jobs_by_status($job_type,array(WPBackItUp_Job::COMPLETE));
 		if (!is_array($jobs)) $jobs = array();
+		// Newest first by when the backup was made, not by job ID: an uploaded or imported backup's job ID
+		// is the 10-digit import time, so it sorted below every 14-digit local ID and was purged first (055).
+		usort(
+			$jobs,
+			function ( $a, $b ) {
+				$ta = self::backup_made_time( $a );
+				$tb = self::backup_made_time( $b );
+				return $ta === $tb ? strcmp( (string) $b->getJobId(), (string) $a->getJobId() ) : ( $ta < $tb ? 1 : -1 );
+			}
+		);
 		WPBackItUp_Logger::log_info($log_name,__METHOD__,'Remaining Jobs After File Check:' .count($jobs));
 
 		if (is_array($jobs) && count($jobs)>0) {
@@ -810,15 +834,20 @@ class WPBackItUp_Job {
 			//if ALL delete them all
 			if ('ALL'==$dont_purge){
 				$purge_jobs =  $jobs;
-			}else{
+			} elseif ( ! is_numeric( $dont_purge ) || 1 > (int) $dont_purge || (float) (int) $dont_purge !== (float) $dont_purge ) {
+				// Never purge on a bad count: array_slice() with 0 keeps none and a negative offset
+				// purges the oldest N every run until no backup is left (F6, 037).
+				WPBackItUp_Logger::log_error( $log_name, __METHOD__, 'Invalid retention count, nothing purged: ' . ( is_scalar( $dont_purge ) ? $dont_purge : gettype( $dont_purge ) ) );
+				$purge_jobs = array();
+			} else {
 				//Leave the last n and purge the remaining
-				$purge_jobs = array_slice( $jobs, $dont_purge);
+				$purge_jobs = array_slice( $jobs, (int) $dont_purge );
 			}
 
 			$purge_count=count($purge_jobs);
 			WPBackItUp_Logger::log_info($log_name,__METHOD__,'Jobs to be purged:' .$purge_count);
 			if ($purge_count>0){
-				WPBackItUp_Logger::log_info($log_name,__METHOD__,var_export($jobs,true));
+				WPBackItUp_Logger::log_info( $log_name, __METHOD__, WPBackItUp_DataAccess::job_log_summary( $jobs ) ); // Never the job meta (089).
 				foreach ($purge_jobs  as $key=>$job){
 
                     //$cleanup_processor->push_to_queue($job->getJobId());
@@ -826,7 +855,7 @@ class WPBackItUp_Job {
 					$jobs_purged+=1;
 
 					WPBackItUp_Logger::log_info($log_name,__METHOD__,'Queued the Job for delete:');
-					WPBackItUp_Logger::log_info($log_name,__METHOD__,var_export($job,true));
+					WPBackItUp_Logger::log_info( $log_name, __METHOD__, WPBackItUp_DataAccess::job_log_summary( $job ) ); // Never the job meta (089).
 				}
 			}
 
@@ -859,7 +888,8 @@ class WPBackItUp_Job {
 		$job = $db->get_job_by_id($job_id);
 
 		if (null!=$job) {
-			WPBackItUp_Logger::log_info(self::DEFAULT_LOG_NAME,__METHOD__,'Job found:' . var_export($job,true));
+			// The row holds job meta (the restore's stashed user row and usermeta): log IDs, statuses and meta keys only (089).
+			WPBackItUp_Logger::log_info( self::DEFAULT_LOG_NAME, __METHOD__, 'Job found: ' . WPBackItUp_DataAccess::job_log_summary( $job ) );
 			return new WPBackItUp_Job($job);
 		}
 
@@ -911,7 +941,7 @@ class WPBackItUp_Job {
 
 		$db = new WPBackItUp_DataAccess();
 		$db_jobs = $db->get_jobs_by_name($job_type,$job_name, $job_status);
-		WPBackItUp_Logger::log_info(self::DEFAULT_LOG_NAME,__METHOD__,sprintf('Job Ids:%s',var_export($db_jobs,true)));
+		WPBackItUp_Logger::log_info( self::DEFAULT_LOG_NAME, __METHOD__, 'Jobs: ' . WPBackItUp_DataAccess::job_log_summary( $db_jobs ) ); // Never the job meta (089).
 
 		$job_list = array();
 		foreach ($db_jobs as $key => $row) {
@@ -922,6 +952,38 @@ class WPBackItUp_Job {
 		return count( $job_list ) > 0 ? $job_list : false;
 	}
 
+
+	/**
+	 * Folder of a backup job with this name, resolved from usable jobs only (049, F1).
+	 * Several jobs can share a name (a deleted backup and the same archives uploaded again);
+	 * jobs are tried newest first, and a job counts only when its folder (from the job meta)
+	 * exists, is a direct child of the backup root and, when $file_name is given, holds that
+	 * file. Deleted jobs are never used (their folder is DLT_… or gone).
+	 *
+	 * @param string   $job_name  Backup job name.
+	 * @param string   $file_name Optional archive name that must be in the folder.
+	 * @param string[] $statuses  Job statuses to consider.
+	 * @return string|false Real folder path, or false.
+	 */
+	public static function find_backup_folder( $job_name, $file_name = '', $statuses = array( self::COMPLETE ) ) {
+		$jobs = self::get_jobs_by_job_name( self::BACKUP, $job_name, $statuses );
+		$root = realpath( WPBACKITUP__BACKUP_PATH );
+		if ( ! is_array( $jobs ) || false === $root ) {
+			return false;
+		}
+		foreach ( $jobs as $job ) {
+			$folder = $job->getBackupFolderPath();
+			$real   = is_string( $folder ) && '' !== $folder ? realpath( $folder ) : false;
+			if ( false === $real || ! is_dir( $real ) || dirname( $real ) !== $root ) {
+				continue;
+			}
+			if ( '' !== $file_name && ! is_file( $real . DIRECTORY_SEPARATOR . basename( $file_name ) ) ) {
+				continue;
+			}
+			return $real;
+		}
+		return false;
+	}
 
 	/**
 	 *  Queue a job
@@ -951,8 +1013,18 @@ class WPBackItUp_Job {
 			return false;
 		}
 
+		// Per-job secret that authorizes this job's run_task loopback (N1).
+		$job = self::get_job_by_id( $job_id );
+		if ( false !== $job ) {
+			$job->setJobMetaValue( 'run_task_token', wp_generate_password( 32, false, false ) );
+			// Random part of the backup's folder name from the start, also while it runs as TMP_ (IR-04 A).
+			if ( self::BACKUP === $job_type ) {
+				$job->setJobMetaValue( 'folder_secret', wp_generate_password( 16, false, false ) );
+			}
+		}
+
 		WPBackItUp_Logger::log_info(self::DEFAULT_LOG_NAME,__METHOD__,'End');
-		return self::get_job_by_id($job_id);
+		return $job;
 	}
 
 	/**
@@ -1193,6 +1265,45 @@ class WPBackItUp_Job {
 	}
 
 	/**
+	 * Remove the restore job's stashed user row and usermeta (N14) and the stashed
+	 * wp-backitup options rows (license key and contact emails, IR-03). Restore needs
+	 * them only while it runs (the admin must be able to log in after the database
+	 * import, and Premium writes the options back after it).
+	 *
+	 * @return bool True if a stash was removed.
+	 */
+	public function clear_restore_stash() {
+		$meta  = $this->job_meta;
+		$stash = array( 'current_user', 'current_user_meta', 'wpbackitup_options' );
+		if ( ! is_array( $meta ) || array() === array_intersect( $stash, array_keys( $meta ) ) ) {
+			return false;
+		}
+		unset( $meta['current_user'], $meta['current_user_meta'], $meta['wpbackitup_options'] );
+		$this->job_meta = $meta;
+		$db             = new WPBackItUp_DataAccess();
+		return (bool) $db->update_job_meta( $this->job_id, $meta );
+	}
+
+	/**
+	 * Clear the stash from restore jobs that are no longer queued or active (N14).
+	 *
+	 * @param int $limit Jobs to check per call.
+	 * @return int Number of stashes removed.
+	 */
+	public static function clear_ended_restore_stashes( $limit = 100 ) {
+		$cleared = 0;
+		$jobs    = self::get_jobs_by_status( self::RESTORE, array( self::COMPLETE, self::ERROR, self::CANCELLED, self::DELETED ), $limit );
+		if ( is_array( $jobs ) ) {
+			foreach ( $jobs as $job ) {
+				if ( $job->clear_restore_stash() ) {
+					++$cleared;
+				}
+			}
+		}
+		return $cleared;
+	}
+
+	/**
 	 * Get duration formatted in minutes/seconds
 	 *
 	 * @return mixed returns false when no end date set
@@ -1238,7 +1349,7 @@ class WPBackItUp_Job {
 	 * @return mixed
 	 */
 	public function getJobDate() {
-		return  date($this->job_start_time);
+		return (string) $this->job_start_time; // Q-2: was date( $this->job_start_time ), which returned the value unchanged.
 	}
 
 	/**

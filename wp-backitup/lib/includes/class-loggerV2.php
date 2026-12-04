@@ -38,7 +38,7 @@ class WPBackItUp_LoggerV2 {
                 $logger->log(LogLevel::DEBUG, $message);
             }
 		}catch(Exception $e) {
-			error_log( $e );
+			error_log( $e ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Logger fallback: runs only when the plugin log itself fails, so the error can't be written there.
 		}
 	}
 
@@ -59,7 +59,7 @@ class WPBackItUp_LoggerV2 {
             }
 
 		}catch(Exception $e) {
-			error_log( $e );
+			error_log( $e ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Logger fallback: runs only when the plugin log itself fails, so the error can't be written there.
 		}
 	}
 
@@ -79,7 +79,7 @@ class WPBackItUp_LoggerV2 {
                 $logger->log_error($function, $message, $additional_message);
             }
 		}catch(Exception $e) {
-			error_log( $e );
+			error_log( $e ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Logger fallback: runs only when the plugin log itself fails, so the error can't be written there.
 		}
 	}
 
@@ -100,7 +100,7 @@ class WPBackItUp_LoggerV2 {
             }
 
 		} catch(Exception $e) {
-			error_log( $e );
+			error_log( $e ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Logger fallback: runs only when the plugin log itself fails, so the error can't be written there.
 		}
 	}
 
@@ -172,7 +172,7 @@ class WPBackItUp_LoggerV2 {
 
                     $logger->log(LogLevel::DEBUG, "\n--Server Info--");
                     $logger->log(LogLevel::DEBUG, 'PHP Version:' . PHP_VERSION);
-                    $logger->log(LogLevel::DEBUG, 'Webserver Info:' . $_SERVER['SERVER_SOFTWARE']);
+                    $logger->log( LogLevel::DEBUG, 'Webserver Info:' . ( isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '' ) );
                     $logger->log(LogLevel::DEBUG, 'MySQL Version:' . $wpdb->db_version());
 
                     $logger->log(LogLevel::DEBUG, "\n--PHP Info--");
@@ -202,7 +202,7 @@ class WPBackItUp_LoggerV2 {
                     $logger->log(LogLevel::DEBUG, "\n**END SYSTEM INFO**");
                 }
         } catch(Exception $e) {
-            error_log($e);
+            error_log( $e ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Logger fallback: runs only when the plugin log itself fails, so the error can't be written there.
         }
     }
 
@@ -229,7 +229,7 @@ class WPBackItUp_LoggerV2 {
                 $logger->log(LogLevel::DEBUG, "\n**END MEMORY USAGE INFO**");
             }
         } catch(Exception $e) {
-            error_log($e);
+            error_log( $e ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Logger fallback: runs only when the plugin log itself fails, so the error can't be written there.
         }
     }
 
@@ -264,7 +264,7 @@ class WPBackItUp_LoggerV2 {
 			return self::$logger[$log_name];
 
 		}catch(Exception $e) {
-			error_log( $e );
+			error_log( $e ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Logger fallback: runs only when the plugin log itself fails, so the error can't be written there.
 		}
 	}
 
@@ -298,7 +298,7 @@ class WPBackItUp_LoggerV2 {
             }
 
 		}catch(Exception $e) {
-			error_log( $e );
+			error_log( $e ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Logger fallback: runs only when the plugin log itself fails, so the error can't be written there.
 		}
 	}
 
@@ -318,7 +318,7 @@ class WPBackItUp_LoggerV2 {
             }
 
 		}catch(Exception $e) {
-			error_log( $e );
+			error_log( $e ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Logger fallback: runs only when the plugin log itself fails, so the error can't be written there.
 		}
 	}
 
@@ -337,7 +337,7 @@ class WPBackItUp_LoggerV2 {
             }
 
 		}catch(Exception $e) {
-			error_log( $e );
+			error_log( $e ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Logger fallback: runs only when the plugin log itself fails, so the error can't be written there.
 		}
 	}
 }
