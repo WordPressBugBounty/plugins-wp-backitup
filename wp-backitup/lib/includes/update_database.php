@@ -410,6 +410,13 @@ function  wpbackitup_scan_import_backups($log_name){
 		WPBackItUp_Logger::log_info($log_name,__METHOD__,'Importing:' .$folder);
 
 		$folder_name= basename($folder);
+
+		// A name with '..' could not be downloaded (#15): skip it, leave the folder.
+		if ( false !== strpos( $folder_name, '..' ) ) {
+			WPBackItUp_Logger::log_error( $log_name, __METHOD__, 'Backup folder name contains \'..\', not imported: ' . sanitize_file_name( $folder_name ) );
+			continue;
+		}
+
 		$folder_prefix = substr($folder_name,0,4);
 		$folder_name_parts = explode('_',$folder_name);
 

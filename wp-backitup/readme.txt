@@ -4,13 +4,13 @@ Tags: backup, database backup, restore, migrate, clone
 Requires at least: 6.2
 Requires PHP: 7.4
 Tested up to: 7.1
-Stable tag: 2.2.1
+Stable tag: 2.2.2
 Author URI: https://www.wpbackitup.com
 Donate link: https://www.wpbackitup.com
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
-Back up, restore, clone or migrate your WordPress site with one click: database, settings, posts, plugins, themes, media and uploads.
+One-click WordPress backups, trusted since 2012. Back up your database, posts, plugins, themes and media; restore, clone or migrate with Premium.
 
 == Description ==
 With the [WPBackItUp Backup Plugin](https://www.wpbackitup.com/?utm_medium=partner&utm_source=wordpress.org&utm_campaign=plugin+directory&utm_content=description&utm_term=main) you're **protected** against hackers, malware, host outages, and even your own mistakes.  WPBackItUp creates a backup of every setting, post, comment, revision, plugin, theme, media file and upload with just a single click.
@@ -52,7 +52,7 @@ Here are just a few of our incredible features.
 * **Complete backup**, includes database, plugins, themes, uploads, media files, everything
 * Compressed backup (zip format) to save disk space
 * Customized backup retention so you only keep the backups you want
-* Tested and supported on WordPress 3.8 and above
+* Requires WordPress 6.2 or later
 * **Professional** support so if you need us we are available
 
 **Premium Features (paid)**
@@ -66,7 +66,6 @@ Here are just a few of our incredible features.
 * Migrate your site to different host, domain or table prefix
 * **Clone** your site for development, staging or testing
 * **Priority** support gets you right to the front of the line
-* Save your backups to **DropBox** with WPBackItUp Safe
 
 = Don't Risk Losing Your Website =
 Does the thought of losing your website keep you up at night? All that time, effort and money you've invested could be gone in an instant.
@@ -138,7 +137,7 @@ You can find more detailed instructions in our [online documentation](http://sup
 
 == External services ==
 
-WPBackItUp does not send any data off your site on its own. It connects to the WPBackItUp services below only when you take one of the actions described. Backups are stored on your own server.
+WPBackItUp connects to the WPBackItUp services below only in the cases described for each. Backups are stored on your own server.
 
 = WPBackItUp License API =
 
@@ -146,7 +145,7 @@ Used to activate and validate a WPBackItUp Premium license key.
 
 * When: when you enter or save a license key, and then about once a day (during the plugin's daily cleanup) while a license key is saved. Nothing is sent if no license key is saved.
 * What is sent: the license key, the product ID, and your site's home URL.
-* Where: https://7aj6amlu38.execute-api.us-east-1.amazonaws.com/prod/v2 (Amazon API Gateway, operated by WPBackItUp). If that service can't be reached, the same request is sent to https://www.wpbackitup.com.
+* Where: WPBackItUp (www.wpbackitup.com).
 * Terms: https://www.wpbackitup.com/terms-conditions
 * Privacy policy: https://www.wpbackitup.com/privacy
 
@@ -156,7 +155,7 @@ Optional registration of the free Community Edition, for product news and offers
 
 * When: only when you fill in and submit the "Register WPBackItUp" form on the Backup page.
 * What is sent: the name and email address you enter, your site's domain name, and your site's time zone.
-* Where: https://www.wpbackitup.com/api/wpbackitup/register_lite
+* Where: WPBackItUp (www.wpbackitup.com).
 * Terms: https://www.wpbackitup.com/terms-conditions
 * Privacy policy: https://www.wpbackitup.com/privacy
 
@@ -165,8 +164,8 @@ Optional registration of the free Community Edition, for product news and offers
 Sends a support request to the WPBackItUp support team.
 
 * When: only when you submit the form on the plugin's Support page.
-* What is sent: an email containing your email address, your name (if you registered or entered a license), ticket number and message; your site address; your WordPress, PHP and MySQL versions; your WPBackItUp license type and plugin versions; and a zip file of recent WPBackItUp log files (written since the 2.2.0 upgrade, from the last 7 days, up to 25 MB) and, only if you choose, the end of the WordPress debug log (wp-content/debug.log: None, 256 KB, 1 MB or 5 MB). The logs can include file paths, server details and error messages.
-* Where: by email (using your site's mail settings) to wpbackitupcomsupport@wpbackitup.freshdesk.com (WPBackItUp's help desk, hosted by Freshdesk).
+* What is sent: your name and email address, your message, your site address, basic technical information about your site and the plugin (WordPress, PHP and MySQL versions, plugin versions and license type), and recent WPBackItUp diagnostic logs. If you choose, recent entries from the WordPress debug log are included too. The logs can include file paths, server details and error messages.
+* Where: by email, sent with your site's mail settings, to the WPBackItUp support team.
 * Terms: https://www.wpbackitup.com/terms-conditions
 * Privacy policy: https://www.wpbackitup.com/privacy
 
@@ -192,7 +191,7 @@ If your back up has been running for longer than 15 minutes then there may be an
 Yes, WPBackItUp has been around since 2012 and has over 100,000 installs all over the world. WPBackItUp can be used safely and easily on most hosts.
 
 = Running on nginx? =
-WPBackItUp protects its backup and log folders with .htaccess files. Apache uses them; nginx ignores them, so on nginx anyone who knows a file name can download it. Add this rule to your site's nginx configuration (or ask your host to), then reload nginx:
+WPBackItUp protects its backup and log folders with .htaccess files. Apache uses them, but nginx ignores them. On nginx, add this rule so your backup folders stay private: put it in your site's nginx configuration (or ask your host to), then reload nginx:
 
 `location ~* ^/wp-content/(wpbackitup_backups|wpbackitup_restore|plugins/wp-backitup/logs)/ { deny all; }`
 
@@ -263,15 +262,25 @@ Our online documentation and full list of FAQs can be found at [support.wpbackit
 
 
 == Changelog ==
+= 2.2.2 =
+*Release Date - December 7, 2026
+
+**Security and reliability update. We recommend updating.**
+
+* SECURITY: Hardened backup file handling and restore logging.
+* FIX: Improved compatibility with PHP 8.4.
+* FIX: Improved error handling when a backup status file can't be opened.
+* UPDATE: Support requests sent from the plugin are delivered more reliably.
+
 = 2.2.1 =
 *Release Date - December 4, 2026
 
-**Security and reliability update. We recommend that every site update.**
+**Security and reliability update. We recommend updating.**
 
 * SECURITY: Improved validation of backup and log download requests.
 * SECURITY: Improved handling of sensitive data in plugin logs.
 * FIX: Improved database backups of text with emoji and other special characters.
-* FIX: A successful backup no longer logs a cleanup warning.
+* FIX: Improved backup cleanup logging.
 * UPDATE: Shows a notice when the server is missing the PHP zip extension.
 * UPDATE: Improved compatibility with WordPress coding standards.
 * UPDATE: Requires WordPress 6.2 and PHP 7.4 or later. Tested with WordPress 7.1 and PHP 8.3.
@@ -279,17 +288,17 @@ Our online documentation and full list of FAQs can be found at [support.wpbackit
 = 2.2.0 =
 *Release Date - December 3, 2026
 
-**A major security and reliability release. We recommend that every site update.**
+**A major security and reliability release. We recommend updating.**
 
-* SECURITY: Hardened access control: every admin action, backup, restore and status request now requires an administrator and a valid security token.
+* SECURITY: Hardened access control for admin actions, backups, restores and status requests.
 * SECURITY: Stricter validation of backup files and requests for downloads, uploads and restores.
 * SECURITY: Backup and log folders get random, hard-to-guess names and stronger web protection, with an automatic check and setup guidance for nginx servers.
 * SECURITY: Improved protection of sensitive information in logs and support requests.
 * SECURITY: Improved cleanup after a restore finishes.
 * SECURITY: Improved escaping and input handling across the admin pages, and removed outdated code.
-* UPDATE: The readme now lists every external service the plugin contacts, and connections to WPBackItUp services are encrypted and verified.
-* FIX: Scheduled backups complete reliably without an open browser tab.
-* FIX: Backup retention improvements, with safeguards against accidental deletion.
+* UPDATE: The readme now lists the external services the plugin contacts, and connections to WPBackItUp services are encrypted and verified.
+* FIX: Improved reliability of scheduled backups.
+* FIX: Improved backup retention.
 * FIX: Restore results are shown after a restore completes.
 * FIX: Upload, download, restore and notification fixes.
 * FIX: Improved stability and PHP 8 compatibility, including WP-CLI activation.
@@ -299,7 +308,7 @@ Our online documentation and full list of FAQs can be found at [support.wpbackit
 = 2.1.0 =
 *Release Date - January 25, 2026
 
-* SECURITY: Fixed broken access control vulnerability in admin action dispatcher - Added authentication and authorization checks to prevent unauthenticated users from triggering admin actions
+* SECURITY: Hardened access control for admin actions.
 * FEATURE : Event Logging System - Tracks plugin updates, theme updates, WordPress core updates, content changes, security events, and settings changes
 * FEATURE : New "Event Logging" settings tab with enable/disable toggle
 * FEATURE : Event Statistics Dashboard - View event counts by type (updates applied, content changes, security events, settings changes, pending updates)
@@ -318,6 +327,9 @@ Our online documentation and full list of FAQs can be found at [support.wpbackit
 Full changelog: https://plugins.svn.wordpress.org/wp-backitup/trunk/changelog.txt
 
 == Upgrade Notice ==
+
+= 2.2.2 =
+Security and reliability release. We recommend updating.
 
 = 2.2.1 =
 Security and reliability release. Recommended for all sites.

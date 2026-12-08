@@ -49,9 +49,9 @@ class WPBackItUp_Utility {
 					$headers[] = 'Reply-To: <'. $reply_email .'>';
 				}
 
-				wp_mail($to, $subject, nl2br($message), $headers,$attachments);
+				$rtn_val = wp_mail( $to, $subject, nl2br( $message ), $headers, $attachments );
 				// No addresses in the logs (IR-04 9.5).
-				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'EMail sent to ' . self::recipient_count( $to ) . ' recipient(s)' );
+				$this->log_mail_result( $to, $rtn_val );
 			}
 
 		} catch(Exception $e) {
@@ -71,33 +71,66 @@ class WPBackItUp_Utility {
 		return count( array_filter( array_map( 'trim', $list ), 'strlen' ) );
 	}
 
+	/**
+	 * Log the outcome of wp_mail(): the recipient count when it returned true, otherwise its return code.
+	 * No addresses, headers or subject (IR-04 9.5).
+	 *
+	 * @param string|array $to      Recipients.
+	 * @param mixed        $rtn_val wp_mail() return value.
+	 */
+	private function log_mail_result( $to, $rtn_val ) {
+		if ( true === $rtn_val ) {
+			WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'EMail sent to ' . self::recipient_count( $to ) . ' recipient(s)' );
+		} else {
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'EMail not sent. Return Code:' . wp_json_encode( $rtn_val ) );
+		}
+	}
+
 	function send_email_v2($to,$subject,$message,$attachments=array(),$from_name=null,$from_email=null,$reply_email=null)
 	{
 		try {
 
 			if($to) {
 
-				if (empty($from_name)){
+				// No line breaks in the name or the addresses used in headers (sanitize_text_field() strips them) (101).
+				$from_name = is_string( $from_name ) ? sanitize_text_field( $from_name ) : '';
+				// No commas: wp_mail() splits Reply-To on them (IR4-03).
+				$from_name = trim( preg_replace( '/\s*,+\s*/', ' ', $from_name ) );
+				if ( '' === $from_name ) {
 					$from_name = 'WPBackItUp';
 				}
 
-				if (empty($from_email)){
-					$from_email = get_bloginfo( 'admin_email' );
-				}
-
 				$headers[] = 'Content-type: text/html';
-				$headers[] = 'From: '.$from_name .' <'. $from_email .'>';
 
-				if (null!=$reply_email) {
-					$headers[] = 'Reply-To: ' .$from_name .' <'. $reply_email .'>';
+				// From: an address only when the caller gives a valid one. Otherwise no From address,
+				// so wp_mail() uses WordPress's own sender (which SMTP plugins set); no admin_email fallback (101).
+				$from_email = is_string( $from_email ) ? sanitize_text_field( $from_email ) : '';
+				if ( '' !== $from_email && is_email( $from_email ) ) {
+					$headers[] = 'From: ' . $from_name . ' <' . $from_email . '>';
 				}
 
-				//Send Mail
-				$rtn_val = wp_mail($to, $subject, nl2br($message), $headers,$attachments);
+				if ( null !== $reply_email ) {
+					$reply_email = is_string( $reply_email ) ? sanitize_text_field( $reply_email ) : '';
+					if ( '' !== $reply_email && is_email( $reply_email ) ) {
+						$headers[] = 'Reply-To: ' . $from_name . ' <' . $reply_email . '>';
+					} else {
+						WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Reply-To left out: the address is not valid.' ); // No address (IR-04 9.5).
+					}
+				}
+
+				// The From name applies only to this message: the filter is removed right after wp_mail().
+				$from_name_filter = static function () use ( $from_name ) {
+					return $from_name;
+				};
+				add_filter( 'wp_mail_from_name', $from_name_filter );
+				try {
+					$rtn_val = wp_mail( $to, $subject, nl2br( $message ), $headers, $attachments );
+				} finally {
+					remove_filter( 'wp_mail_from_name', $from_name_filter );
+				}
 
 				// No addresses or headers (they hold From and Reply-To) in the logs (IR-04 9.5).
-				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'EMail sent to ' . self::recipient_count( $to ) . ' recipient(s)' );
-				WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Return Code:' .var_export( $rtn_val,true ));
+				$this->log_mail_result( $to, $rtn_val );
 
 				return $rtn_val;
 			}

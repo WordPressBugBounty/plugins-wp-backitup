@@ -1845,10 +1845,10 @@ class WPBackitup_Admin {
 
                 $wpbackitup_license = new WPBackItUp_License();
 				$from_name=$wpbackitup_license->get_customer_name();
-				$support_from_email = $support_email;
 				$support_subject    = '[#' . trim( $support_ticket_id ) . ']';
 
-                $site_info = 'WordPress Site: <a href="'  . home_url() . '" target="_blank">' . home_url() .'</a><br/>';
+				$site_info  = 'Customer email: ' . esc_html( $support_email ) . '<br/>'; // Also the Reply-To: the email is sent from the site's own sender (101).
+				$site_info .= 'WordPress Site: <a href="' . home_url() . '" target="_blank">' . home_url() . '</a><br/>';
 				$site_info .="WordPress Version: " . get_bloginfo( 'version') .' <br />';
                 $site_info .="PHP Version: " . phpversion() .' <br />';
                 $site_info .="MySQL Version: " . $wpdb->db_version() .' <br />';
@@ -1866,7 +1866,8 @@ class WPBackitup_Admin {
 				$customer_comments = isset( $_POST['support_body'] ) && is_string( $_POST['support_body'] ) ? esc_html( sanitize_textarea_field( wp_unslash( $_POST['support_body'] ) ) ) : '';
 				$support_body      = $site_info . '<br/><br/><b>Customer Comments:</b><br/><br/>' . $customer_comments;
 
-                if ($utility->send_email_v2($support_to_address,$support_subject,$support_body,$logs_attachment,$from_name,$support_from_email,$support_from_email)){
+				// No From address: WordPress's own sender. Reply-To is the customer (101).
+				if ( $utility->send_email_v2( $support_to_address, $support_subject, $support_body, $logs_attachment, $from_name, null, $support_email ) ) {
 	                // get rid of the transients
 					foreach ( $support_fields as $field ) {
 						delete_transient( $field );

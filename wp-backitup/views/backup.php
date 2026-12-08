@@ -124,6 +124,12 @@ function wpbackitup_scan_import_backups( $backup_dir ) {
 				continue;
 			}
 
+			// A name with '..' could not be downloaded (#15): skip it, keep the file.
+			if ( false !== strpos( $folder_name, '..' ) ) {
+				WPBackItUp_Logger::log_error( $debug_backup_view_log, __METHOD__, 'Archive name contains \'..\', not imported: ' . sanitize_file_name( basename( $file ) ) );
+				continue;
+			}
+
 			// The backup's existing folder, else a new <16 random>_<job name> folder (IR-04 B).
 			if ( ! class_exists( 'WPBackItUp_Backup' ) ) {
 				include_once WPBACKITUP__PLUGIN_PATH . 'lib/includes/class-backup.php';

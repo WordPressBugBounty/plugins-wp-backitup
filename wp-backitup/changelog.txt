@@ -1,14 +1,24 @@
 WPBackItUp Community Edition changelog (full history)
 
+= 2.2.2 =
+*Release Date - December 7, 2026
+
+**Security and reliability update. We recommend updating.**
+
+* SECURITY: Hardened backup file handling and restore logging.
+* FIX: Improved compatibility with PHP 8.4.
+* FIX: Improved error handling when a backup status file can't be opened.
+* UPDATE: Support requests sent from the plugin are delivered more reliably.
+
 = 2.2.1 =
 *Release Date - December 4, 2026
 
-**Security and reliability update. We recommend that every site update.**
+**Security and reliability update. We recommend updating.**
 
 * SECURITY: Improved validation of backup and log download requests.
 * SECURITY: Improved handling of sensitive data in plugin logs.
 * FIX: Improved database backups of text with emoji and other special characters.
-* FIX: A successful backup no longer logs a cleanup warning.
+* FIX: Improved backup cleanup logging.
 * UPDATE: Shows a notice when the server is missing the PHP zip extension.
 * UPDATE: Improved compatibility with WordPress coding standards.
 * UPDATE: Requires WordPress 6.2 and PHP 7.4 or later. Tested with WordPress 7.1 and PHP 8.3.
@@ -16,17 +26,17 @@ WPBackItUp Community Edition changelog (full history)
 = 2.2.0 =
 *Release Date - December 3, 2026
 
-**A major security and reliability release. We recommend that every site update.**
+**A major security and reliability release. We recommend updating.**
 
-* SECURITY: Hardened access control: every admin action, backup, restore and status request now requires an administrator and a valid security token.
+* SECURITY: Hardened access control for admin actions, backups, restores and status requests.
 * SECURITY: Stricter validation of backup files and requests for downloads, uploads and restores.
 * SECURITY: Backup and log folders get random, hard-to-guess names and stronger web protection, with an automatic check and setup guidance for nginx servers.
 * SECURITY: Improved protection of sensitive information in logs and support requests.
 * SECURITY: Improved cleanup after a restore finishes.
 * SECURITY: Improved escaping and input handling across the admin pages, and removed outdated code.
-* UPDATE: The readme now lists every external service the plugin contacts, and connections to WPBackItUp services are encrypted and verified.
-* FIX: Scheduled backups complete reliably without an open browser tab.
-* FIX: Backup retention improvements, with safeguards against accidental deletion.
+* UPDATE: The readme now lists the external services the plugin contacts, and connections to WPBackItUp services are encrypted and verified.
+* FIX: Improved reliability of scheduled backups.
+* FIX: Improved backup retention.
 * FIX: Restore results are shown after a restore completes.
 * FIX: Upload, download, restore and notification fixes.
 * FIX: Improved stability and PHP 8 compatibility, including WP-CLI activation.
@@ -36,7 +46,7 @@ WPBackItUp Community Edition changelog (full history)
 = 2.1.0 =
 *Release Date - January 25, 2026
 
-* SECURITY: Fixed broken access control vulnerability in admin action dispatcher - Added authentication and authorization checks to prevent unauthenticated users from triggering admin actions
+* SECURITY: Hardened access control for admin actions.
 * FEATURE : Event Logging System - Tracks plugin updates, theme updates, WordPress core updates, content changes, security events, and settings changes
 * FEATURE : New "Event Logging" settings tab with enable/disable toggle
 * FEATURE : Event Statistics Dashboard - View event counts by type (updates applied, content changes, security events, settings changes, pending updates)

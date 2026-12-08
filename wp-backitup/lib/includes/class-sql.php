@@ -629,7 +629,7 @@ class WPBackItUp_SQL {
 
 	                            WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Total Queries Executed:' .$total_query);
 	                            WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Query Errors:' .$error_count);
-								WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, ' SQL ERROR: ' . self::sql_log_summary( $query ) . ', MySQL error ' . $mysqli->errno . ': ' . $mysqli->error ); // Never the statement: it can hold users, usermeta or options rows (089). MySQL's error code and message say why (090).
+								WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, ' SQL ERROR: ' . self::sql_log_summary( $query ) . ', ' . self::sql_log_error( $mysqli->errno, $mysqli->error ) ); // Never the statement: it can hold users, usermeta or options rows (089). MySQL's error code says why (090), without statement text (101).
 
                                 //$mysqli->rollback();
                                 $mysqli->close();
@@ -696,10 +696,16 @@ class WPBackItUp_SQL {
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Host:' . $db_host);
 		WPBackItUp_Logger::log_info($this->log_name,__METHOD__,'Port:' . $db_port);
 
-		//is the connection an object & responds to a ping
-		if (is_object($this->mysqli)){
-			if (true === $this->mysqli->ping()) {
-				return $this->mysqli;
+		// Reuse the connection if it still answers a simple query (mysqli::ping() is deprecated in PHP 8.4).
+		if ( is_object( $this->mysqli ) ) {
+			try {
+				$result = $this->mysqli->query( 'SELECT 1' );
+				if ( $result instanceof mysqli_result ) {
+					$result->free();
+					return $this->mysqli;
+				}
+			} catch ( Throwable $e ) {
+				WPBackItUp_Logger::log_info( $this->log_name, __METHOD__, 'Existing connection not usable, reconnecting.' );
 			}
 		}
 
@@ -750,7 +756,7 @@ class WPBackItUp_SQL {
 	    }
 
         if(!mysqli_query($mysqli, $sql) ) { // phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_query -- kept for older Premium versions that call it during restore.
-			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Error:SQL Command Failed: ' . self::sql_log_summary( $sql ) . ', MySQL error ' . $mysqli->errno . ': ' . $mysqli->error ); // Never the statement (089); MySQL's error code and message (090).
+			WPBackItUp_Logger::log_error( $this->log_name, __METHOD__, 'Error:SQL Command Failed: ' . self::sql_log_summary( $sql ) . ', ' . self::sql_log_error( $mysqli->errno, $mysqli->error ) ); // Never the statement (089); MySQL's error code (090), without statement text (101).
             return false;
         }
 
@@ -864,5 +870,26 @@ class WPBackItUp_SQL {
 			$head = strtoupper( $m[1] ); // Command word only.
 		}
 		return strlen( $sql ) . ' bytes, ' . $head;
+	}
+
+	/**
+	 * Describe a MySQL error for a log line (101): always the code; for 1062 and 1064 the code only,
+	 * otherwise the message up to its first quote character (a quoted part can hold statement text).
+	 *
+	 * @param int    $errno MySQL error code.
+	 * @param string $error MySQL error message.
+	 * @return string
+	 */
+	private static function sql_log_error( $errno, $error ) {
+		$errno = (int) $errno;
+		$text  = 'MySQL error ' . $errno;
+		if ( 1062 === $errno || 1064 === $errno || ! is_string( $error ) ) {
+			return $text;
+		}
+		$message = trim( substr( $error, 0, strcspn( $error, '\'"`' ) ) );
+		if ( '' !== $message ) {
+			$text .= ': ' . $message;
+		}
+		return $text;
 	}
 }

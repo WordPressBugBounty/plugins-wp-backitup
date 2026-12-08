@@ -44,8 +44,9 @@ if ( ! empty( $nonce ) && is_string( $raw_file ) && '' !== $raw_file ) {
 
 	// Refuse any value that is not a bare filename (WordPress.org recommendation, CVE-2026-18386).
 	// Backslashes are refused too: on Linux basename() splits only on '/', so this makes the refusal the same on every server.
+	// A value containing '..' anywhere is refused as well.
 	// basename(), the allowlists and realpath() containment below stay as defence in depth.
-	if ( basename( $raw_file ) !== $raw_file || false !== strpos( $raw_file, '\\' ) ) {
+	if ( basename( $raw_file ) !== $raw_file || false !== strpos( $raw_file, '\\' ) || false !== strpos( $raw_file, '..' ) ) {
 		WPBackItUp_Logger::log_error( $download_logname, __METHOD__, 'Rejected backup_file: contains a path' );
 	} elseif ( wp_verify_nonce( $nonce, WPBACKITUP__NAMESPACE . '-download_backup' ) ) {
 		WPBackItUp_Logger::log_info( $download_logname, __METHOD__, 'Nonce verified.' );

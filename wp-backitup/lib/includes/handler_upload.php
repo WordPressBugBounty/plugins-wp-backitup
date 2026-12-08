@@ -70,7 +70,8 @@ if ( ! isset( $_FILES['async-upload'] ) || ! is_array( $_FILES['async-upload'] )
 	) ) {
 		$upload_error = 'Invalid file name: ' . sanitize_file_name( $zip_file_name );
 		$name_error   = true;
-	} elseif ( '.' === $matches[1] || '..' === $matches[1] ) {
+	} elseif ( '.' === $matches[1] || false !== strpos( $matches[1], '..' ) ) {
+		// No '..' anywhere in the folder name: the download refuses such names (IR4-02).
 		$upload_error = 'Invalid folder name';
 		$name_error   = true;
 	} else {

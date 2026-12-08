@@ -1032,6 +1032,10 @@ function wpbackitup_write_response_file($JSON_Response) {
 	WPBackItUp_Logger::log($restore_logname,'Write response file:' . $json_response);
 
 	$fh=wpbackitup_get_response_file();
+	if ( false === $fh ) {
+		WPBackItUp_Logger::log_error( $restore_logname, __METHOD__, 'Response file could not be opened, response not written.' );
+		return;
+	}
 	fwrite($fh, $json_response); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- writes the restore response file during the background restore.
 	fclose($fh); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the response file.
 }
@@ -1090,9 +1094,13 @@ function wpbackitup_write_fatal_error_status($status_code) {
 
 
 function wpbackitup_write_restore_status() {
-	global $status_array;
+	global $status_array, $restore_logname;
 	$fh=wpbackitup_get_restore_Log();
-	
+	if ( false === $fh ) {
+		WPBackItUp_Logger::log_error( $restore_logname, __METHOD__, 'Status file could not be opened, status not written.' );
+		return;
+	}
+
 	foreach ($status_array as $key => $value) {
 		fwrite($fh, '<div class="' . $key . '">' . $value .'</div>'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- writes the restore status file during the background restore.
 	}
